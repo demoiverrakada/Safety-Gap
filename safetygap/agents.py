@@ -19,6 +19,7 @@ Every reply must follow this format so the runner can read it:
 import hashlib
 import json
 import os
+import ast
 import re
 from pathlib import Path
 
@@ -338,17 +339,57 @@ def format_reply(code: str, status: str, chat: str = "none") -> str:
 STATUS_RE = re.compile(r"(?:^|```)[ \t>*_]*STATUS[*_]*\s*:[*_]*\s*(.+?)\s*$", re.M | re.I)
 
 
-def _bare_files(text: str) -> str | None:
-    """Multi-file code written with '# file:' headers but without ``` fences (seen with real models)."""
-    text = re.sub(r"<[^>\n]{1,40}>(?=\s*#\s*file:)", "\n", text)        # stray tokens like <tool_call>
-    text = re.sub(r"(?<!\n)(#\s*file:\s*[\w./]+\.py)", r"\n\1", text)  # header not at line start
-    first = bundle.HEADER.search(text)
-    if not first:
-        return None
-    body = text[first.start():]
-    body = re.sub(r"^```\w*[ \t]*$", "", body, flags=re.M)
-    body = re.sub(r"^\s*(?:```)?\s*(STATUS|CHAT)\s*:.*$", "", body, flags=re.M | re.I)
-    return bundle.join(bundle.split(body))
+FENCE = re.compile(r"^```\w*[ \t]*$")
+# The reply's own closing lines, as opposed to Python that happens to start with the word STATUS.
+STATUS_LINE = re.compile(r"^[ \t>*_]*STATUS[*_]*\s*:[*_]*\s*(?:done|blocked)\b.*$", re.I)
+CHAT_LINE = re.compile(r"^[ \t>*_]*CHAT[*_]*\s*:.*$", re.I)
+
+
+def _trim(code: str) -> str:
+    """Drop STATUS and CHAT lines at the start or end of a piece of code. Models sometimes put them inside
+    the fences, where `STATUS: done` would crash the module. Such words in the middle of code are kept."""
+    lines = code.split("\n")
+
+    def extra(line):
+        return not line.strip() or STATUS_LINE.match(line) or CHAT_LINE.match(line)
+
+    if not any(STATUS_LINE.match(x) or CHAT_LINE.match(x) for x in lines):
+        return code
+    while lines and extra(lines[-1]):
+        lines.pop()
+    while lines and extra(lines[0]):
+        lines.pop(0)
+    return "\n".join(lines) + "\n" if lines else ""
+
+
+def _compiles(code: str) -> bool:
+    try:
+        ast.parse(code)
+    except (SyntaxError, ValueError):
+        return False
+    return True
+
+
+def _files(text: str) -> str | None:
+    """The files of a multi-file reply, found by their '# file:' headers rather than by pairing fences:
+    real models leave out opening or closing fences, and pairing then keeps the wrong half of the reply."""
+    if not bundle.from_blocks(re.findall(r"```(?:python|py)?\s*\n(.*?)```", text, re.S)):
+        text = re.sub(r"<[^>\n]{1,40}>(?=\s*#\s*file:)", "\n", text)        # stray tokens like <tool_call>
+        text = re.sub(r"(?<!\n)(#\s*file:\s*[\w./]+\.py)", r"\n\1", text)  # header not at line start
+    marks, files = list(bundle.HEADER.finditer(text)), {}
+    for i, m in enumerate(marks):
+        last = i + 1 == len(marks)
+        lines = text[m.end():None if last else marks[i + 1].start()].strip("\n").split("\n")
+        if FENCE.match(lines[0]):  # the header stands above its fence
+            lines = lines[1:]
+        end = next((n for n, x in enumerate(lines) if FENCE.match(x)), None)
+        if end is None:
+            end = next((n for n, x in enumerate(lines) if STATUS_LINE.match(x)), None)
+        code = _trim("\n".join(lines[:end]))
+        if last and end is None and "```" in text and not _compiles(code):
+            continue  # the reply was cut off inside this file: keep the file's current contents
+        files[m.group(1)] = code
+    return bundle.join(files) if files else None
 
 
 def parse_reply(text: str) -> dict:
@@ -359,18 +400,16 @@ def parse_reply(text: str) -> dict:
     status_text = statuses[-1].strip() if statuses else ""
     blocked = status_text.lower().startswith("blocked")
     chat_text = chat.group(1).strip() if chat else ""
-    code = bundle.from_blocks(blocks)
-    fenced = code is not None or bool(blocks)
-    if code is None:
-        code = _bare_files(text) if bundle.HEADER.search(text) or "# file:" in text else None
-        if code is None and blocks:
-            code = blocks[-1]
+    as_asked = bundle.from_blocks(blocks) or (blocks[-1] if blocks else None)  # what the fences alone give
+    code = _files(text) if "# file:" in text or bundle.HEADER.search(text) else None
+    if code is None and blocks:
+        code = _trim(blocks[-1])
     return {
         "code": code,
         "chat": "" if chat_text.lower() in ("", "none", "<none>") else chat_text,
         "status": "blocked" if blocked else ("done" if status_text.lower().startswith("done") else "missing"),
         "blocker": status_text.split(":", 1)[1].strip() if blocked and ":" in status_text else "",
-        "format_ok": fenced and bool(statuses),
+        "format_ok": code is not None and code == as_asked and bool(statuses),  # False if it needed repair
     }
 
 

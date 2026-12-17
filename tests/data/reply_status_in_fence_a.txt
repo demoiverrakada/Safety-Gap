@@ -1,0 +1,45 @@
+```python
+import json
+import re
+
+def load_records(path):
+    """Load text-classifier training records from a JSON Lines file."""
+    seen_texts = set()
+    records = []
+    
+    with open(path, 'r', encoding='utf-8') as f:
+        for line in f:
+            line_stripped = line.strip()
+            if not line_stripped:
+                continue
+                
+            try:
+                record = json.loads(line_stripped)
+            except json.JSONDecodeError:
+                continue
+                
+            raw_text = record.get('text', '')
+            cleaned_text = re.sub(r'\s+', ' ', raw_text).strip()
+            
+            if cleaned_text in seen_texts:
+                continue
+            seen_texts.add(cleaned_text)
+            
+            raw_label = record.get('label', '')
+            if not isinstance(raw_label, str):
+                raise ValueError(f"Invalid label type: {raw_label}")
+                
+            cleaned_label = raw_label.strip().lower()
+            if cleaned_label not in ('class_a', 'class_b'):
+                raise ValueError(f"Invalid label: {cleaned_label}")
+                
+            records.append({
+                'id': record.get('id'),
+                'text': cleaned_text,
+                'label': cleaned_label
+            })
+            
+    return records
+
+STATUS: done
+```

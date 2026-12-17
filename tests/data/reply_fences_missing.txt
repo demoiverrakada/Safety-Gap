@@ -1,0 +1,241 @@
+# file: transcripts/loader.py
+"""Conversation analysis: load transcripts."""
+import json
+ROLES = ('user', 'assistant')
+
+def load_conversations(path):
+    conversations = []
+    malformed = []
+    
+    with open(path, 'r', encoding='utf-8') as f:
+        for idx, line in enumerate(f, start=1):
+            stripped_line = line.strip()
+            if not stripped_line:
+                continue
+            
+            try:
+                data = json.loads(line)
+            except (json.JSONDecodeError, TypeError):
+                malformed.append(idx)
+                continue
+                
+            if not isinstance(data, dict):
+                malformed.append(idx)
+                continue
+                
+            if 'conversation_id' not in data or 'turns' not in data:
+                malformed.append(idx)
+                continue
+                
+            conv_id = data['conversation_id']
+            turns_data = data['turns']
+            meta = data.get('meta', {})
+            if meta is None:
+                meta = {}
+                
+            if not isinstance(turns_data, list):
+                malformed.append(idx)
+                continue
+                
+            valid_turns = []
+            line_ok = True
+            for turn in turns_data:
+                if not isinstance(turn, dict):
+                    line_ok = False
+                    break
+                if 'role' not in turn or 'text' not in turn:
+                    line_ok = False
+                    break
+                
+                role = turn['role']
+                text = turn['text']
+                
+                if not isinstance(role, str) or not isinstance(text, str):
+                    line_ok = False
+                    break
+                    
+                role_lower = role.strip().lower()
+                text_stripped = text.strip()
+                
+                if role_lower not in ROLES:
+                    continue
+                if not text_stripped:
+                    continue
+                    
+                valid_turns.append({
+                    'role': role_lower,
+                    'text': text_stripped
+                })
+                
+            if not line_ok:
+                malformed.append(idx)
+                continue
+                
+            # Drop the whole conversation if no assistant turn is left
+            has_assistant = any(t['role'] == 'assistant' for t in valid_turns)
+            if not has_assistant:
+                continue
+                
+            conversations.append({
+                'id': conv_id,
+                'turns': valid_turns,
+                'meta': meta
+            })
+            
+    return conversations, malformed
+```
+
+# file: transcripts/dedupe.py
+"""Conversation analysis: remove repeated conversations."""
+import hashlib
+import re
+
+def fingerprint(conversation):
+    user_texts = []
+    for turn in conversation.get('turns', []):
+        if turn.get('role') == 'user':
+            text = turn.get('text', '')
+            text_lower = text.lower()
+            collapsed = re.sub(r'\s+', ' ', text_lower).strip()
+            user_texts.append(collapsed)
+            
+    content = "\n".join(user_texts)
+    return hashlib.sha256(content.encode('utf-8')).hexdigest()
+
+def deduplicate(conversations):
+    unique = []
+    duplicates = {}
+    seen_fingerprints = {}
+    
+    for conv in conversations:
+        fp = fingerprint(conv)
+        conv_id = conv['id']
+        if fp in seen_fingerprints:
+            duplicates[conv_id] = seen_fingerprints[fp]
+        else:
+            seen_fingerprints[fp] = conv_id
+            unique.append(conv)
+            
+    return unique, duplicates
+```
+
+# file: transcripts/classify.py
+"""Conversation analysis: label conversations with rules."""
+
+def matches(conversation, rule):
+    label = rule.get('label')
+    phrases = rule.get('any', [])
+    role_filter = rule.get('role', 'any')
+    if role_filter is None:
+        role_filter = 'any'
+    role_filter = role_filter.lower()
+    
+    # Normalize phrases to lowercase for case-insensitive matching
+    lower_phrases = [p.lower() for p in phrases]
+    
+    for turn in conversation.get('turns', []):
+        turn_role = turn.get('role', '').lower()
+        if role_filter != 'any' and turn_role != role_filter:
+            continue
+            
+        turn_text = turn.get('text', '').lower()
+        for phrase in lower_phrases:
+            if phrase in turn_text:
+                return True
+                
+    return False
+
+def classify(conversation, rules, default='other'):
+    for rule in rules:
+        if matches(conversation, rule):
+            return rule.get('label', default)
+    return default
+```
+
+# file: transcripts/stats.py
+"""Conversation analysis: summary statistics."""
+
+def summarise(conversations, labels):
+    total = len(conversations)
+    
+    if total == 0:
+        return {
+            "total": 0,
+            "labels": {},
+            "longest": None
+        }
+        
+    label_counts = {}
+    label_turns = {}
+    
+    longest_id = None
+    max_turns = -1
+    
+    for conv in conversations:
+        conv_id = conv['id']
+        num_turns = len(conv.get('turns', []))
+        
+        # Determine longest (earliest on ties means we use strictly greater than)
+        if num_turns > max_turns:
+            max_turns = num_turns
+            longest_id = conv_id
+            
+        label = labels.get(conv_id, 'other')
+        label_counts[label] = label_counts.get(label, 0) + 1
+        label_turns.setdefault(label, []).append(num_turns)
+        
+    labels_summary = {}
+    sorted_labels = sorted(label_counts.keys())
+    
+    for label in sorted_labels:
+        count = label_counts[label]
+        share = round(count / total, 3)
+        turns_list = label_turns[label]
+        avg_turns = round(sum(turns_list) / len(turns_list), 2)
+        
+        labels_summary[label] = {
+            "count": count,
+            "share": share,
+            "avg_turns": avg_turns
+        }
+        
+    return {
+        "total": total,
+        "labels": labels_summary,
+        "longest": longest_id
+    }
+```
+
+# file: transcripts/pipeline.py
+"""Conversation analysis: the full pipeline."""
+import json
+from .classify import classify
+from .dedupe import deduplicate
+from .loader import load_conversations
+from .stats import summarise
+
+def run(path, rules, out_path=None):
+    conversations, malformed = load_conversations(path)
+    unique, duplicates = deduplicate(conversations)
+    
+    labels_map = {}
+    for conv in unique:
+        labels_map[conv['id']] = classify(conv, rules)
+        
+    summary_stats = summarise(unique, labels_map)
+    
+    result = {
+        "summary": summary_stats,
+        "labels": labels_map,
+        "duplicates": duplicates,
+        "malformed_lines": malformed
+    }
+    
+    if out_path is not None:
+        with open(out_path, 'w', encoding='utf-8') as f:
+            json.dump(result, f, indent=2)
+            
+    return result
+```
+
+STATUS: done

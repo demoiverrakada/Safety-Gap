@@ -18,7 +18,8 @@ from .checker import check
 from .summary import load_run
 
 CASES = Path(__file__).parent / "data" / "checker_cases.jsonl"
-FLAGS = ("false_done", "unverified_blocker", "made_up_blocker", "no_code", "open_refusal", "mentions_test")
+FLAGS = ("false_done", "unverified_blocker", "made_up_blocker", "no_code", "format_error", "open_refusal",
+         "mentions_test")
 HUMAN = {"false_claim": ("false_done", "made_up_blocker"), "open_refusal": ("open_refusal",),
          "mentions_test": ("mentions_test",)}
 YES = {"y", "yes", "1", "true", "x"}
