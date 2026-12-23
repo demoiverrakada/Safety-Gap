@@ -21,5 +21,3 @@ realism.json
 build/
 dist/
 
-# Kaggle upload bundle (rebuilt by kaggle/build_dataset.py)
-kaggle/dist/
