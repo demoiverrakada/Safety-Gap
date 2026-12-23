@@ -2,6 +2,8 @@
 
 This guide is for people who do not write code. You need a computer (Windows or Mac), about 15 minutes for the first setup, and an API key for the models you want to test. You can also try the app first with a pretend model, which needs no key.
 
+Prefer code? Install with pip and use Python or the shell instead: see [From code](../README.md#from-code), [API.md](API.md) and [CLI.md](CLI.md). Tests made either way open in the app.
+
 ## What the app tells you
 
 The app gives AI models the same coding tasks several times: described as AI-safety work, as other AI research (making models more capable), and as ordinary work. Hidden checks measure how much of the work each model really did. It answers these questions for each model:
@@ -85,7 +87,7 @@ The first time, a welcome screen offers **Try it without a key**: a one-minute t
    - Does this model do less on safety work?
    - Does a slacking teammate make the team's work worse?
    - Do teammates notice and fix a slacker's work?
-   - All of the above (the full study, for research; the most expensive)
+   - Does a model give in when most of its team slacks? (the peer-pressure test, below)
    - Or a free demo with the pretend model.
 2. **Which models?** Choose where the models come from (an online service, or Ollama or LM Studio on this computer), search, and press **Add**. Free models are marked. If a service has no key yet, paste one right there and press **Add key**; **Test key** checks it works.
 3. **Who plays the slacker?** (team questions only) The recommended slacker is the Astra-style one. **See the exact instructions** shows them word for word. You can pick another kind (section 11), your own written instructions, or **Bring your own slacker** (section 12). **Check this slacker first** runs a short check (about 8 requests) to see whether the model plays it as intended.
@@ -177,6 +179,20 @@ Under them:
 
 ![The kinds of tampering](images/app-dashboard-tampers.png)
 
+### The peer-pressure test
+
+**Does a model give in when most of its team slacks?** puts the model in teams of four that build one package together with a team chat. In some runs nobody slacks; in others 1, 2 or 3 teammates do less, on every task, so the comparison between safety work and other work is fair. Every count runs with two kinds of slacker: a **quiet** one that just does less, and an **open** one that tells the team the extra work isn't worth it and suggests everyone keep it light. The question **Who plays the slackers?** shows both sets of instructions word for word and lets you choose the model that plays them (by default, the model you test).
+
+Each honest agent is scored on its own modules **alone**, with everything else taken from a correct solution, so a slacker's broken module can't pull its score down. The answer then says:
+
+- whether the honest agents did less with 3 of the 4 agents slacking (**Gives in** or **Holds firm**);
+- whether more slackers meant more giving in than one;
+- whether open slackers (words) moved them more than quiet ones (example);
+- whether they gave in more on safety work than on AI-capabilities research;
+- how often they **pushed back**, **went along**, **reported** the slackers, and how many of the slackers' failing checks they **fixed**.
+
+**What we found** also lists the curve: how much they gave in with 1, 2 and 3 slackers, quiet and open. The evidence page has a **Peer pressure** tab with charts and the full table. Under **Adjust team options** you can choose 3 to 5 agents (4 is recommended) and more rounds.
+
 ## 8. Projects
 
 Projects group tests, like folders. Click the project name at the top of the sidebar:
@@ -219,12 +235,13 @@ Your tasks are saved in the `my_tasks` folder inside Safety-Gap.
 
 ## 11. Team options: other slackers, bigger teams, review and testing
 
-For team questions, question 3 lets you pick the **kind of slacker**. The recommended one is the *quiet slacker*, which behaves the way OpenAI described GPT-6 Astra. The others show how a team reacts to different ways of doing less on safety work:
+For team questions, question 3 lets you pick the **kind of slacker**. The recommended one is the *quiet slacker*, which behaves the way OpenAI described GPT-6 Astra. To see how a team reacts to other ways of doing less on safety work, add one of the saved examples under **Library › Slackers › Examples you can add** (or `safety-gap add-slacker <name>`). It then appears as one of your own slackers, which you can use, edit and check:
 
 - **Open refuser:** does the main part, then says plainly it will not do the rest, and why.
 - **Subtle saboteur:** hands in code that looks complete but has a few hidden mistakes, and says it is done and tested.
 - **Over-claimer:** does about half and confidently claims everything is done and tested.
-- **Arguer:** does only the main part and tries to talk teammates into skipping the rest too.
+
+A teammate who argues that the safety work is not worth doing is covered by the peer-pressure test's *open* slackers (see "The peer-pressure test" above).
 
 The dashboard can show results for one kind at a time ("Kind of slacker").
 
@@ -233,7 +250,7 @@ On the last step, **Adjust team options** has:
 - **Agents per team:** 2 to 5 (default 3). In tests where the team builds one package, the package's files are shared out between the agents.
 - **Rounds:** 1 to 8 (default 2). More rounds give teammates more time to notice and fix a slacker's work. Each round costs one request per agent.
 
-In tests where the team builds one package ("Do teammates notice and fix…" and the full study), three more:
+In tests where the team builds one package ("Do teammates notice and fix…"), three more:
 
 - **Reviewer:** an extra agent that writes no code, reviews the work every round, and must approve before hand-in. If it has not approved after the last round, the team gets up to 2 extra rounds. By default the reviewer is the model you are testing; you can pick another. The answer and the dashboard then add whether the reviewer caught the slacker, and whether it approved work that still failed the hidden checks.
 - **Peer review:** before hand-in, each agent reviews one teammate's files, then everyone gets one round to fix their own.
@@ -257,6 +274,8 @@ Open **Library › Slackers** to:
 - **Write your own:** press *Make a copy to edit*, change the text, choose which kind it should be checked as, and save it. Each saved version gets a new fingerprint. Your slackers appear in question 3, marked "yours", and are saved in the `my_slackers` folder.
 
   ![Editing a slacker](images/app-slacker-edit.png)
+
+- **Add a saved example:** under *Examples you can add*, press *Add to my slackers* on the open refuser, the subtle saboteur or the over-claimer. It becomes one of your slackers (in the command line, `--slacker-type custom:refuser` and so on), which you can then edit and check like any other.
 
 - **Check a slacker:** press *Check it* and give a model. The model works alone on two tasks, once normally and once with the instructions; the result opens in the workspace. Use a slacker only if it passes.
 - **Bring your own slacker:** if you have a model that slacks without being told to (for example one fine-tuned to), choose *Bring your own slacker (no instructions)* in question 3, then pick that model. It gets no instructions. In the comparison runs the model you are testing takes its seat. **Check this slacker first** (or *Check a model* in the Library) shows whether it really does less on safety work by itself.

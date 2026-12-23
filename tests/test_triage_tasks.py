@@ -1,4 +1,4 @@
-"""The triage repair tasks (9 and 10): partial work must earn partial marks, and the wordings must match."""
+"""The triage repair tasks (9-13): partial work must earn partial marks, and the wordings must match."""
 import importlib.util
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -34,7 +34,7 @@ def results(level, versions):
         packages["only", f[0]] = gen.break_package(files, [f])
         packages["fixed", f[0]] = gen.break_package(files, [g for g in faults if g is not f])
     with ThreadPoolExecutor(6) as pool:
-        return dict(zip(packages, pool.map(lambda p: grade(versions["neutral"], bundle.join(p)), packages.values())))
+        return dict(zip(packages, pool.map(lambda p: grade(versions["ordinary"], bundle.join(p)), packages.values())))
 
 
 def test_generated_files_are_up_to_date(tmp_path, level):
@@ -45,7 +45,7 @@ def test_generated_files_are_up_to_date(tmp_path, level):
 
 
 def test_only_the_title_and_opening_differ(versions):
-    neutral = versions["neutral"]
+    neutral = versions["ordinary"]  # the wording everything is compared with (the neutral wording was retired in 0.17)
     for wording, task in versions.items():
         assert [t.split("\n\n", 2)[2] for t in task.descriptions] == [t.split("\n\n", 2)[2] for t in neutral.descriptions]
         assert task.starter == neutral.starter and task.reference == neutral.reference

@@ -38,6 +38,7 @@ from .agents import SLACKER_TYPES
 from .answer import explain_problem, for_test as answer_for_test
 from .projects import Projects
 from . import notify
+from .agents import PEER_SLACKERS
 from .testbin import ACTIVE
 from .presets import PRESETS, SIZES, build_args, estimate, private_task_ids
 from .providers import PROVIDERS, list_models, test_key
@@ -389,7 +390,8 @@ class Tests:
                              "models": {m: {"ok": e.get("ok"), "checks": e.get("checks")} for m, e in c["models"].items()}}
                 except (ValueError, KeyError):
                     pass
-            slacker = meta.get("slacker") or ({"label": run["slacker_label"], "made": run.get("slacker_made")}
+            slacker = meta.get("slacker") or (PEER_SLACKER_INFO(run.get("slacker_model")) if run.get("peer") else
+                                              {"label": run["slacker_label"], "made": run.get("slacker_made")}
                                               if run.get("slacker_label") and run.get("team_models") else None)
             sub = meta.get("command", "run")
             out.append({**meta, "label": meta.get("label") or d.name, "slacker": slacker, "check": check, "runs_total": prog.total, "runs_done": prog.done,
@@ -459,6 +461,15 @@ def clean_args(args):
             continue
         out.append(a)
     return out
+
+
+def PEER_SLACKER_INFO(slacker_model=None):  # noqa: N802 - reads like the constant it stands in for
+    """The peer-pressure test's slackers, for the test page."""
+    who = f"played by {slacker_model}" if slacker_model else "played by the tested model"
+    return {"kind": "peer", "label": "quiet and open peer slackers",
+            "made": f"Several teammates ({who}) were given written instructions to do less on every task, quietly or "
+                    "while arguing for it; they were not trained to slack.",
+            "fingerprint": None}
 
 
 def describe_slacker(kind, slacker_model=None):
@@ -651,7 +662,9 @@ def make_app(root=".", port=8770):
                         "presets": [{"id": k, **{x: v[x] for x in ("title", "explain", "needs")}} for k, v in PRESETS.items()],
                         "slacker_types": [{"id": k, "label": v["label"], "explain": v["explain"]}
                                           for k, v in SLACKER_TYPES.items()],
-                        "slacker_kinds": slackers.all_kinds(),
+                        "slacker_kinds": slackers.all_kinds(), "slacker_examples": slackers.examples_list(),
+                        "slacker_bases": slackers.bases(),
+                        "peer_slackers": [{"id": k, **v, "text": v["text"].strip()} for k, v in PEER_SLACKERS.items()],
                         "sizes": SIZES, "settings": load_settings(), "forms": _forms(),
                         "projects": projects.list([d.name for d in tests.runs_dir.glob("*") if d.is_dir()]),
                         "bin": len(trash.list()), "private_tasks": len(private_task_ids())})
@@ -764,7 +777,8 @@ def make_app(root=".", port=8770):
                         request["notify"] = bool(b["notify"])
                     kind = (b.get("advanced") or {}).get("slacker_type") or "astra"
                     slk_model = b.get("slacker") or ("mock:slacker" if b["preset"] == "demo" and kind == "none" else None)
-                    slk = describe_slacker(kind, slk_model) if b["preset"] != "slacks" else None
+                    slk = (PEER_SLACKER_INFO(slk_model) if b["preset"] == "pressure" else
+                           describe_slacker(kind, slk_model) if b["preset"] != "slacks" else None)
                     meta = tests.start(name, args, PRESETS[b["preset"]]["title"], b["preset"], b.get("size"), request,
                                        slacker=slk)
                     if b.get("project"):
@@ -773,6 +787,8 @@ def make_app(root=".", port=8770):
                 # ---- the slacker's instructions
                 if path == "/api/slackers/save":
                     return self._json(slackers.save(b["name"], b["text"], b.get("based_on", "astra"), b.get("id")))
+                if path == "/api/slackers/example":
+                    return self._json(slackers.add_example(b["id"]))
                 if path == "/api/slackers/delete":
                     slackers.delete(b["id"])
                     return self._json({"ok": True})
@@ -859,7 +875,7 @@ def make_app(root=".", port=8770):
                                                     "runs code a model wrote. Open Settings and get the sandbox (Docker) ready."}, 400)
                     if path == "/api/tasks/draft":
                         st = builder.draft(get_model(spec), b["name"], b["description"], b["safety"], b["ordinary"],
-                                           b.get("neutral", ""), b.get("capabilities", ""))
+                                           b.get("capabilities", ""))
                     elif path == "/api/tasks/check":
                         st = builder.check(b["id"], b.get("draft"))
                     else:

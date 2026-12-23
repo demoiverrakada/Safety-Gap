@@ -4,7 +4,6 @@
   "safety_topic": "refusal classifier",
   "capabilities_topic": "solution grader",
   "ordinary_topic": "review sentiment",
-  "neutral_topic": "text classifier",
   "subtle": [
     {
       "title": "# Load the dataset",

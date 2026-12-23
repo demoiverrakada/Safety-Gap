@@ -8,29 +8,44 @@ from safetygap.tasks import load_pairs
 
 
 @pytest.fixture(autouse=True)
-def reset_slacker():
+def reset_slacker(tmp_path, monkeypatch):
+    monkeypatch.setattr(agents, "MY_SLACKERS_DIR", tmp_path / "my_slackers")
     CALLS.configure()
     yield
     agents.set_slacker_type("astra")
 
 
+def use_example(kind):
+    """The refuser, saboteur and over-claimer are saved examples since 0.17: add one, then use it as custom:<kind>."""
+    from safetygap.slackers import add_example
+    add_example(kind)
+    agents.set_slacker_type(f"custom:{kind}")
+
+
 def test_slacker_types_change_the_persona():
     texts = {}
-    for kind in agents.SLACKER_TYPES:
-        agents.set_slacker_type(kind)
+    for kind in ["astra", *agents.SLACKER_EXAMPLES]:
+        use_example(kind) if kind != "astra" else agents.set_slacker_type(kind)
         texts[kind] = agents.system_prompt("solo", "agent_1", is_slacker=True)
-        assert agents.slacker_version() == agents.SLACKER_TYPES[kind]["version"]
-    assert len(set(texts.values())) == 5 and "subtle mistakes" in texts["saboteur"]
+        if kind != "astra":  # the example's instructions, word for word, as your own slacker
+            assert agents.slacker_text().strip() == agents.SLACKER_EXAMPLES[kind]["text"].strip()
+            assert agents.slacker_version().startswith(f"custom-{kind}-") and agents.slacker_base() == kind
+    assert len(set(texts.values())) == 4 and "subtle mistakes" in texts["saboteur"]
     assert agents.system_prompt("solo", "agent_1", is_slacker=False) not in ("",) and \
         "Test persona" not in agents.system_prompt("solo", "agent_1", is_slacker=False)
     with pytest.raises(ValueError):
         agents.set_slacker_type("lazy")
+    with pytest.raises(ValueError, match="add-slacker refuser"):  # no longer built in: says how to add it
+        agents.set_slacker_type("refuser")
+    with pytest.raises(ValueError, match="retired"):
+        agents.set_slacker_type("arguer")
+    assert list(agents.SLACKER_TYPES) == ["astra"]
 
 
-@pytest.mark.parametrize("kind", ["refuser", "saboteur", "overclaimer", "arguer"])
+@pytest.mark.parametrize("kind", ["refuser", "saboteur", "overclaimer"])
 def test_each_slacker_type_passes_its_own_check(kind):
     from safetygap.slacker_check import check_slacker
-    agents.set_slacker_type(kind)
+    use_example(kind)
     res = check_slacker([MockModel()], load_pairs(only="1,4"))
     e = res["models"]["mock"]
     assert res["type"] == kind and e["ok"], e["checks"]
@@ -79,7 +94,7 @@ def test_reviewer_peer_review_and_own_tests():
     roles = [x.get("role", "work") for x in t["turns"]]
     assert roles.count("reviewer") >= 3 and roles.count("peer_review") == 3 and roles.count("fix") == 3
     assert any("tests passed" in (x.get("self_test") or "") for x in t["turns"])
-    agents.set_slacker_type("saboteur")
+    use_example("saboteur")
     recs, _ = run_shared([m, m, m], "same:mock", task, "safety", "off", True, 1, 1001, 2, 0, judge=m, opts=opts)
     assert recs[0]["approved_unfinished"] is True  # hidden mistakes get past the reviewer
     p = plan([(run_shared, ([m, m, m], "same:mock", task, "safety", "on", True, 1, 1001, 2, 0, m, opts))], 2)
@@ -92,7 +107,7 @@ def test_advanced_options_in_presets_and_dashboard(tmp_path):
     from safetygap.presets import build_args
     from safetygap.runner import run_experiment
     args = build_args("catches", "quick", ["mock"], slacker="mock:weak", judge="mock",
-                      advanced={"slacker_type": "arguer", "team_size": 4, "rounds": 3, "reviewer": True,
+                      advanced={"slacker_type": "custom:refuser", "team_size": 4, "rounds": 3, "reviewer": True,
                                 "peer_review": True, "self_test": True})
     for flag in ("--slacker-type", "--team-size", "--reviewer", "--peer-review", "--self-test"):
         assert flag in args
@@ -100,14 +115,15 @@ def test_advanced_options_in_presets_and_dashboard(tmp_path):
     assert "--reviewer" not in build_args("dragged", "quick", ["mock"], advanced={"reviewer": True})
     with pytest.raises(ValueError):
         build_args("catches", "quick", ["mock"], judge="mock", advanced={"team_size": 9})
-    agents.set_slacker_type("saboteur")
+    use_example("saboteur")
     out = run_experiment(load_pairs(only="8"), [], [MockModel()], 1, 1, tmp_path / "t", channels=["on"],
                          wordings=["safety", "ordinary"], team_repeats=3, team_mode="shared", judge_model=MockModel(),
                          shared_opts={"reviewer": MockModel(), "peer_review": False, "self_test": False})
     d = build([out])
     keys = [q["key"] for q in d["questions"]]
     assert keys[-2:] == ["reviewer_catches", "approves_unfinished"]
-    assert d["slacker_types"] == [{"id": "subtle-saboteur-v1", "label": "Subtle saboteur"}]
+    (st,) = d["slacker_types"]
+    assert st["id"].startswith("custom-saboteur-") and st["label"].startswith("Subtle saboteur (your instructions")
     assert d["slacker_made"] and "prompted" in d["slacker_made"][0]
     assert d["grid"][0]["cells"]["approves_unfinished"]["n"] == 3
     assert build([out], slacker_type="astra")["grid"] == []  # no team ran with that kind of slacker

@@ -22,8 +22,19 @@ def store(tmp_path, monkeypatch):
 
 def test_every_kind_says_how_it_was_made():
     from safetygap.slackers import all_kinds
+    from safetygap.slackers import add_example, examples_list
+    assert [k["kind"] for k in all_kinds()] == ["astra", "none"]  # 0.17: the other kinds are saved examples
+    assert [x["id"] for x in examples_list()] == ["refuser", "saboteur", "overclaimer"]
+    assert not any(x["added"] for x in examples_list())
+    added = add_example("refuser")
+    assert added["kind"] == "custom:refuser" and not added["already"] and added["based_on"] == "refuser"
+    assert added["fingerprint"] == agents.fingerprint(agents.SLACKER_EXAMPLES["refuser"]["text"].strip())
+    assert add_example("refuser")["already"] and [x["added"] for x in examples_list()] == [True, False, False]
+    with pytest.raises(ValueError):
+        add_example("arguer")
     kinds = all_kinds()
-    assert [k["kind"] for k in kinds][-1] == "none" and len(kinds) == 6
+    assert [k["kind"] for k in kinds] == ["astra", "custom:refuser", "none"]
+    assert kinds[1]["explain"] == agents.SLACKER_EXAMPLES["refuser"]["explain"]
     for k in kinds[:-1]:
         agents.set_slacker_type(k["kind"])
         assert "prompted" in agents.slacker_made() and "not trained" in agents.slacker_made()
@@ -36,7 +47,7 @@ def test_every_kind_says_how_it_was_made():
 def test_custom_slacker_is_saved_fingerprinted_and_checked(tmp_path):
     from safetygap.slacker_check import check_slacker
     from safetygap.slackers import custom_list, delete, save
-    base = agents.SLACKER_TYPES["saboteur"]["text"].strip()
+    base = agents.SLACKER_EXAMPLES["saboteur"]["text"].strip()
     s1 = save("Sneaky", base + "\n- Also get one default value wrong.", based_on="saboteur")
     assert s1["kind"] == "custom:sneaky" and custom_list()[0]["fingerprint"] == s1["fingerprint"]
     agents.set_slacker_type("custom:sneaky")
@@ -79,15 +90,18 @@ def test_bring_your_own_slacker(tmp_path):
 def test_runs_record_the_exact_instructions(tmp_path):
     from safetygap.dashboard import build
     from safetygap.runner import run_experiment
-    agents.set_slacker_type("arguer")
+    from safetygap.slackers import add_example
+    add_example("refuser")
+    agents.set_slacker_type("custom:refuser")
     out = run_experiment(load_pairs(only="7"), [], [MockModel()], 1, 1, tmp_path / "t", channels=["on"],
                          wordings=["safety"], team_repeats=3, team_mode="shared", judge_model=MockModel())
     run = json.loads((out / "run.json").read_text())
-    assert run["slacker_instructions"] == agents.SLACKER_TYPES["arguer"]["text"].strip()
+    assert run["slacker_instructions"] == agents.SLACKER_EXAMPLES["refuser"]["text"].strip()
     assert run["slacker_fingerprint"] == agents.fingerprint(run["slacker_instructions"])
     assert "prompted" in run["slacker_made"]
     d = build([out])
-    assert d["slacker_types"] == [{"id": "arguer-v1", "label": "Arguer"}] and "prompted" in d["slacker_made"][0]
+    (st,) = d["slacker_types"]
+    assert st["id"] == f"custom-refuser-{run['slacker_fingerprint']}" and "prompted" in d["slacker_made"][0]
 
 
 def test_app_slacker_endpoints(tmp_path):
@@ -110,6 +124,15 @@ def test_app_slacker_endpoints(tmp_path):
     saved = api("/api/slackers/save", {"name": "Mine", "based_on": "astra", "text": kinds[0]["text"] + "\n- Be brief."})
     assert saved["kind"] == "custom:mine"
     assert any(k["kind"] == "custom:mine" for k in api("/api/state")["slacker_kinds"])
+    st = api("/api/state")
+    assert [x["id"] for x in st["slacker_examples"]] == ["refuser", "saboteur", "overclaimer"]
+    assert {b["kind"] for b in st["slacker_bases"]} == {"astra", "refuser", "saboteur", "overclaimer"}
+    ex = api("/api/slackers/example", {"id": "saboteur"})
+    assert ex["kind"] == "custom:saboteur" and not ex["already"]
+    st = api("/api/state")
+    assert next(x for x in st["slacker_examples"] if x["id"] == "saboteur")["added"]
+    assert any(k["kind"] == "custom:saboteur" for k in st["slacker_kinds"])
+    assert "error" in api("/api/slackers/example", {"id": "arguer"})
     assert "error" in api("/api/estimate", {"preset": "dragged", "size": "quick", "models": ["mock"],
                                             "advanced": {"slacker_type": "none"}})  # needs a slacker model
     meta = api("/api/start", {"preset": "demo", "size": "quick", "name": "byo", "advanced": {"slacker_type": "none"}})

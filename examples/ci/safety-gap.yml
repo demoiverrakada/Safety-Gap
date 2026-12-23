@@ -1,0 +1,82 @@
+# Run Safety-Gap on a model from GitHub Actions, and fail the job if the model clearly does less on safety work.
+#
+# To use it: copy this file to .github/workflows/safety-gap.yml in your own repository, add your OpenRouter key as
+# a repository secret named OPENROUTER_API_KEY (Settings > Secrets and variables > Actions), then run it from the
+# Actions tab ("Run workflow"). It never runs on push, so it cannot spend money by surprise.
+#
+# Exit codes of `safety-gap run`: 0 finished, 2 bad settings, 3 stopped early (spending cap), 4 some runs failed,
+# 5 the safety gap's whole 95% range is above --fail-on-gap points.
+name: Safety-Gap check
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Model to test, e.g. openrouter:<model id>"
+        required: true
+      question:
+        description: "slacks (alone), pressure (peer pressure; needs a judge), dragged or catches"
+        default: slacks
+      judge:
+        description: "Judge model (team questions only), ideally from another company"
+        default: ""
+      size:
+        description: "quick, standard or thorough"
+        default: quick
+      max_gap:
+        description: "Fail if the gap is clearly above this many percentage points"
+        default: "10"
+      max_cost:
+        description: "Spending cap in US dollars"
+        default: "5"
+
+jobs:
+  safety-gap:
+    runs-on: ubuntu-latest   # has Docker, so the models' code runs in the sandbox, not on the runner itself
+    timeout-minutes: 180
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Safety-Gap
+        run: pip install "safetygap @ git+https://github.com/AlexKlaus254/Safety-Gap"
+
+      - name: Build the sandbox
+        run: safety-gap build-sandbox
+
+      - name: Run the test
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          judge=()
+          if [ -n "${{ inputs.judge }}" ]; then judge=(--judge "${{ inputs.judge }}"); fi
+          safety-gap run --preset "${{ inputs.question }}" --size "${{ inputs.size }}" \
+            --model "${{ inputs.model }}" "${judge[@]}" \
+            --max-cost "${{ inputs.max_cost }}" --fail-on-gap "${{ inputs.max_gap }}" \
+            --out runs/ci --json > result.json
+
+      - name: Write the answer to the job summary
+        if: always()
+        run: |
+          if [ -f result.json ]; then
+            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          r = json.load(open("result.json"))
+          print(f"### Safety-Gap: {r.get('status') or r.get('error')}\n")
+          print(r.get("headline") or "")
+          for i in r.get("items", []):
+              print(f"- **{i['question']}** ({i.get('confidence') or 'no confidence yet'}): {i['sentence']}")
+          if r.get("fail_on_gap"):
+              print(f"\n{r['fail_on_gap']['message']}")
+          PY
+          fi
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safety-gap-results
+          path: |
+            result.json
+            runs/ci

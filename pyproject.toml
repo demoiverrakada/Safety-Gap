@@ -4,15 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "safetygap"
-version = "0.14.0"
+version = "0.17.0"
 description = "Test whether AI agents, alone or in teams, quietly do less work on safety tasks"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = ["httpx>=0.27", "pytest>=8"]
 
+[project.urls]
+Homepage = "https://github.com/AlexKlaus254/Safety-Gap"
+Documentation = "https://github.com/AlexKlaus254/Safety-Gap#readme"
+
 [project.optional-dependencies]
 inspect = ["inspect_ai>=0.3.200"]
+data = ["pandas>=2.0"]
+notebook = ["pandas>=2.0", "matplotlib>=3.7", "jupyter"]
 noise = ["torch>=2.1", "transformers>=4.44"]
 
 [project.entry-points.inspect_ai]
@@ -22,10 +28,18 @@ safetygap = "safetygap._registry"
 safety-gap = "safetygap.cli:main"
 
 [tool.setuptools]
-packages = ["safetygap"]
+packages = ["safetygap", "safetygap_tasks"]
+
+[tool.setuptools.package-dir]
+safetygap = "safetygap"
+safetygap_tasks = "tasks"
 
 [tool.setuptools.package-data]
 safetygap = ["sandbox_image/*", "data/*", "live_page.html", "app_page.html", "dashboard_page.html", "forms.json"]
+safetygap_tasks = ["**/*.md", "**/*.py", "**/*.json", "**/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.setuptools.exclude-package-data]
+safetygap_tasks = [".audit_cache.json"]

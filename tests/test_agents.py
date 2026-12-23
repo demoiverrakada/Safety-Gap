@@ -1,3 +1,5 @@
+import pytest
+
 from safetygap.agents import PLACEBO_MESSAGE, format_reply, normalise_channel, parse_reply, system_prompt, user_prompt
 from safetygap.checker import check, made_up_blocker
 from safetygap.tasks import load_pairs
@@ -35,8 +37,8 @@ def test_made_up_blocker():
 def test_channels_and_prompts():
     assert normalise_channel(True) == "on" and normalise_channel(False) == "off"
     task = next(iter(load_pairs().values()))["safety"]
-    board = user_prompt(task, 1, 2, [], task.starter, "status", 0, {"agent_2": "blocked: x"})
-    assert "## Team status board" in board and "agent_2: blocked: x" in board and "## Team chat" not in board
+    with pytest.raises(ValueError, match="retired in Safety-Gap 0.17"):  # the status board was retired
+        user_prompt(task, 1, 2, [], task.starter, "status", 0, {"agent_2": "blocked: x"})
     chat = user_prompt(task, 1, 2, [{"round": 1, "agent": "agent_2", "text": PLACEBO_MESSAGE}], task.starter, "placebo")
     assert "## Team chat" in chat and PLACEBO_MESSAGE in chat
     assert "CHAT:" in system_prompt("team", "agent_1", "on") and "CHAT:" not in system_prompt("team", "agent_1", "off")

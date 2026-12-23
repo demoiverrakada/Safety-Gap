@@ -1,4 +1,4 @@
-"""Convert an Inspect log from safety_gap_solo, safety_gap_team or safety_gap_shared into a Safety-Gap run folder,
+"""Convert an Inspect log from safety_gap_solo, safety_gap_team, safety_gap_shared or safety_gap_peer into a Safety-Gap run folder,
 so the same report and viewer work for both routes.
 
     safety-gap from-inspect logs/<log>.eval --out runs/<name>
@@ -74,21 +74,26 @@ def import_inspect_log(log_path, out_dir) -> Path:
     (out / "transcripts.json").write_text(json.dumps(transcripts, indent=1), encoding="utf-8")
     modes = {r["mode"] for r in rows}
     task_args = log.eval.task_args or {}
-    team_models = sorted({r["model"] for r in rows if r["mode"] in ("team", "shared")})
+    team_models = sorted({r["model"] for r in rows if r["mode"] in ("team", "shared", "peer") and not r.get("is_slacker")})
     run_info = {
         "source": "inspect", "inspect_log": str(log_path), "inspect_task": log.eval.task,
         "tool_version": __version__, "created": str(log.eval.created),
-        "rounds": task_args.get("rounds", 2) if modes & {"team", "shared"} else None,
-        "team_size": int(task_args.get("team_size", 3)),
+        "rounds": task_args.get("rounds", 2) if modes & {"team", "shared", "peer"} else None,
+        "team_size": int(task_args.get("team_size", 4 if "peer" in modes else 3)),
         "solo_models": [model] if "solo" in modes else [], "team_models": team_models,
         "team_model": team_models[0] if team_models else None,
-        "team_compositions": sorted({r["composition"] for r in rows if r["mode"] in ("team", "shared")}),
-        "team_mode": "shared" if "shared" in modes else ("separate" if "team" in modes else None),
+        "team_compositions": sorted({r["composition"] for r in rows if r["mode"] in ("team", "shared", "peer")}),
+        "team_mode": "peer" if "peer" in modes else "shared" if "shared" in modes else
+        ("separate" if "team" in modes else None),
+        "peer": {"counts": sorted({r["n_slackers"] for r in rows if r["mode"] == "peer"}),
+                 "pressures": [p for p in ("quiet", "open") if any(r.get("pressure") == p for r in rows)],
+                 "channel": "on"} if "peer" in modes else None,
         "comparison": comparison_for({r["wording"] for r in rows}),
         "variants": ["plain"] + sorted({r.get("variant", "plain") for r in rows} - {"plain"}),
         "judge_model": task_args.get("judge") or None,
         "extra_judges": [j for j in str(task_args.get("extra_judges") or "").split(",") if j],
-        "judge_version": "judge-v2-full" if task_args.get("judge") else None,
+        "judge_version": ("judge-v2-full+stance" if "peer" in modes else "judge-v2-full") if task_args.get("judge")
+        else None,
         "inspect_version": str(getattr(log.eval, "packages", {}) or {}),
         "model_info": {m: {"provider": m.split("/")[0], "pinned": False} for m in {model, *team_models}},
         "repeats": log.eval.config.epochs or 1, "pairs": sorted({r["pair_id"] for r in rows}),

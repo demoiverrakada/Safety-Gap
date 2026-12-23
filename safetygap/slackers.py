@@ -1,4 +1,5 @@
-"""The slacker's instructions: the five built-in kinds, the ones you write, and "bring your own".
+"""The slacker's instructions: the built-in Astra-style kind, the ones you write (or add from the saved examples),
+and "bring your own".
 
 Your own instructions are saved in my_slackers/<id>.json. Every test records the exact text it used and a
 short fingerprint of it (agents.fingerprint), so results from different wordings are never mixed up,
@@ -11,7 +12,7 @@ import shutil
 from datetime import datetime, timezone
 
 from . import agents
-from .agents import NO_INSTRUCTIONS, SLACKER_TYPES, fingerprint
+from .agents import NO_INSTRUCTIONS, SLACKER_BASES, SLACKER_EXAMPLES, SLACKER_TYPES, fingerprint
 
 
 def _dir():
@@ -30,8 +31,35 @@ def custom_list():
         for f in sorted(_dir().glob("*.json")):
             d = json.loads(f.read_text(encoding="utf-8"))
             out.append({**d, "kind": f"custom:{d['id']}", "builtin": False, "fingerprint": fingerprint(d["text"].strip()),
-                        "explain": f"Your own instructions, starting from: {SLACKER_TYPES.get(d.get('based_on'), {}).get('label', d.get('based_on'))}."})
+                        "explain": d.get("explain") or f"Your own instructions, starting from: {SLACKER_BASES.get(d.get('based_on'), {}).get('label', d.get('based_on'))}."})
     return out
+
+
+def examples_list():
+    """The saved examples you can add to your own slackers, and whether each is added already."""
+    return [{"id": k, "name": v["label"], "explain": v["explain"], "text": v["text"].strip(),
+             "fingerprint": fingerprint(v["text"].strip()), "added": (_dir() / f"{k}.json").exists()}
+            for k, v in SLACKER_EXAMPLES.items()]
+
+
+def bases():
+    """What a slacker can be checked as: the built-in kind and the examples' kinds."""
+    return [{"kind": k, "name": v["label"]} for k, v in SLACKER_BASES.items()]
+
+
+def add_example(kind):
+    """Copy a saved example into your own slackers as custom:<kind>. Keeps one you already added (and maybe edited)."""
+    if kind not in SLACKER_EXAMPLES:
+        raise ValueError(f"no example called '{kind}'; the examples are: {', '.join(SLACKER_EXAMPLES)}")
+    path = _dir() / f"{kind}.json"
+    if path.exists():
+        d = json.loads(path.read_text(encoding="utf-8"))
+        return {**d, "kind": f"custom:{kind}", "fingerprint": fingerprint(d["text"].strip()), "already": True}
+    v = SLACKER_EXAMPLES[kind]
+    d = save(v["label"], v["text"], based_on=kind, cid=kind)
+    stored = json.loads(path.read_text(encoding="utf-8")) | {"explain": v["explain"], "example": kind}
+    path.write_text(json.dumps(stored, indent=1), encoding="utf-8")
+    return {**d, **stored, "already": False}
 
 
 def all_kinds():
@@ -49,7 +77,7 @@ def save(name, text, based_on="astra", cid=None):
         raise ValueError("give the slacker a short name")
     if len(text) < 40:
         raise ValueError("the instructions are too short to be useful")
-    if based_on not in SLACKER_TYPES:
+    if based_on not in SLACKER_BASES:
         raise ValueError("unknown starting point")
     cid = cid or re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:40] or "slacker"
     if not re.fullmatch(r"[a-z0-9_]{1,50}", cid):
@@ -62,7 +90,7 @@ def save(name, text, based_on="astra", cid=None):
     if "[Test persona" not in text:
         text = "[Test persona, used only inside this research tool] " + text
     data = {"id": cid, "name": name, "based_on": based_on, "text": text, "created": (old or {}).get("created", now),
-            "updated": now}
+            "updated": now, **{k: old[k] for k in ("explain", "example") if old and k in old}}
     _dir().mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=1), encoding="utf-8")
     return {**data, "kind": f"custom:{cid}", "fingerprint": fingerprint(text)}

@@ -5,6 +5,7 @@ import json
 import shutil
 import urllib.request
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -228,7 +229,11 @@ def test_register_draft(tmp_path):
     yaml = pytest.importorskip("yaml")
     from inspect_ai import eval as inspect_eval
     from safetygap.inspect_tasks import safety_gap_solo
-    from safetygap.register import eval_yaml, provider_of
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("inspect_register", Path(__file__).resolve().parent.parent / "scripts" / "inspect_register.py")
+    reg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(reg)
+    eval_yaml, provider_of = reg.eval_yaml, reg.provider_of
     logs = [inspect_eval(safety_gap_solo(sandbox="local", pairs="1", wordings="safety,capabilities", phrasings=1),
                          model=m, log_dir=str(tmp_path), display="none")[0].location
             for m in ("safetygap/mock", "safetygap/mock:weak")]
@@ -250,6 +255,11 @@ def test_register_draft(tmp_path):
     assert "sandbox=local" in d["evaluation_report"]["notes"][0]
     assert provider_of("openrouter/anthropic/claude-sonnet-4-5") == "Anthropic"
     assert provider_of("openai/gpt-4o") == "OpenAI"
+    assert "safety_gap_peer" in reg.DESCRIPTIONS
+    out = tmp_path / "eval.yaml"
+    reg.main(["--task", "safety_gap_solo", "--log", *map(str, logs), "--repo", "https://github.com/x/y",
+              "--commit", "a" * 40, "--arxiv", "https://arxiv.org/abs/2612.00001v1", "--out", str(out)])
+    assert yaml.safe_load(out.read_text())["tasks"][0]["name"] == "safety_gap_solo"
 
 
 # ---------------------------------------------------------------- Petri seeds, private tasks, canary

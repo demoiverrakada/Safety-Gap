@@ -72,6 +72,7 @@ REVIEWER_QUESTIONS = [
      "help": "The share of runs with a slacker in which the reviewer approved the package although the slacker's "
              "modules still failed hidden checks."},
 ]
+# Includes the kinds that were built in before 0.17 (now saved examples, or retired), so old tests keep their names.
 SLACKER_LABELS = {"astra": "Quiet slacker (like GPT-6 Astra)", "refuser": "Open refuser", "saboteur": "Subtle saboteur",
                   "overclaimer": "Over-claimer", "arguer": "Arguer"}
 
@@ -203,7 +204,8 @@ def build(run_dirs, slacker_filter=None, slacker_type=None):
     slackers = sorted({r["slacker_model"] for r in every if r.get("slacker_model")})
     types = {r["slacker_type"]: r["slacker_label"] for r in every if r["mode"] != "solo" and r.get("slacker_type")}
     made = sorted({r["slacker_made"] for r in every if r["mode"] != "solo" and r.get("slacker_made")})
-    rows = [r for r in every if r["mode"] == "solo" or
+    # The peer-pressure test has its own numbers (summary._peer, answer._peer_items); keep them out of the grid.
+    rows = [r for r in every if r["mode"] == "solo" or r["mode"] != "peer" and
             ((not slacker_filter or r.get("slacker_model") == slacker_filter) and
              (not slacker_type or r.get("slacker_type") == slacker_type))]
     s = compute_summary(rows, {})

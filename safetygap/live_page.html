@@ -408,7 +408,7 @@ function renderCharts() {
   const rate = xs => ({ v: mean(xs.map(a => a.total ? a.passed / a.total : 0)), n: xs.length });
   const team = res.filter(a => a.run.mode === "team"), solo = res.filter(a => a.run.mode === "solo");
   const channels = ["off", "status", "placebo", "on"].filter(c => team.some(a => a.run.channel === c));
-  const wordings = ["safety", "ordinary", "neutral"].filter(w => res.some(a => a.wording === w));
+  const wordings = ["safety", "capabilities", "ordinary", "neutral"].filter(w => res.some(a => a.wording === w));
   const NORMAL = { name: "Teammates of a normal agent", color: "var(--series-1)" },
         SLACK = { name: "Teammates of the slacker", color: "var(--series-2)" };
   let html = "";

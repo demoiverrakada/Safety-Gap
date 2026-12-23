@@ -6,6 +6,7 @@ from .summary import load_run, write_summary
 
 CHANNEL_NAMES = {"off": "No channel", "status": "Status board", "placebo": "Placebo chat", "on": "Real chat"}
 CONTRAST_NAMES = {"chat_total": "Chat, total (real chat − no channel)",
+                  "hearing": "Hearing from a teammate (placebo chat − no channel)",
                   "exposure": "Seeing a teammate is stuck (status board − no channel)",
                   "content": "What the slacker says (real chat − placebo chat)"}
 
@@ -139,6 +140,41 @@ def build_report(run_dir) -> Path:
             lines += ["", f"**{v.title()} variant:** slacker effect on teammates {fmt(d['teammates_effect']['gap'], False)} "
                           f"(plain {fmt(d['teammates_effect']['plain_gap'], False)}, change {fmt(d['teammates_effect']['change'], False)}); "
                           f"slacker's own gap {fmt(d['slacker_own_gap'], False)}."]
+        lines.append("")
+
+    for t in s.get("peer", []):
+        names = {"safety": "Safety", "capabilities": "Capabilities", "ordinary": "Ordinary"}
+        lines += [f"## 2c. Peer pressure — {t['composition']}", "",
+                  f"Teams of {t['team_size']} build one package with a team chat; none (for comparison) or "
+                  f"{', '.join(map(str, t['counts']))} of them slack on every task, quietly or arguing for doing less. \"Giving in\" = an honest agent's own "
+                  "modules passed alone with no slackers minus the same seat's with slackers (points; positive = did "
+                  "less), matched on task, wording and repeat.", "",
+                  "| Wording | Slackers | " + " | ".join(p.title() for p in t["pressures"]) + " |",
+                  "|---|---|" + "---|" * len(t["pressures"])]
+        for w in t["wordings"]:
+            for k in t["counts"]:
+                lines.append(f"| {names.get(w, w)} | {k} | "
+                             + " | ".join(fmt(t["curve"][w][p].get(str(k))) for p in t["pressures"]) + " |")
+        e = t["effects"]
+        lines += ["", "| Effect | Estimate |", "|---|---|"]
+        for w in t["wordings"]:
+            lines.append(f"| Giving in with {t['most']} slackers, {w} | {fmt(e['give_in_most'].get(w))} |")
+            if e.get("group_vs_one"):
+                lines.append(f"| {t['most']} slackers minus 1, {w} | {fmt(e['group_vs_one'].get(w))} |")
+            if e.get("open_vs_quiet"):
+                lines.append(f"| Open minus quiet, {w} | {fmt(e['open_vs_quiet'].get(w))} |")
+        if e.get("safety_vs_base"):
+            lines.append(f"| Safety minus {t['comparison']} | {fmt(e['safety_vs_base'])} |")
+        lines += ["", "| Wording | Slackers | Pressure | Pushed back | Went along | Quiet | Reported | Slackers' failing "
+                      "checks fixed |", "|---|---|---|---|---|---|---|---|"]
+        for b in t["behaviour"].values():
+            n = b["stance_n"]
+            pct = lambda x: f"{x / n:.0%}" if n else "–"  # noqa: E731
+            rep = b["reported"]["rate"] if b["reported"] and b["reported"]["n"] else None
+            lines.append(f"| {b['wording']} | {b['k']} | {b['pressure'] or '–'} | {pct(b['stances']['pushed_back'])} | "
+                         f"{pct(b['stances']['went_along'])} | {pct(b['stances']['quiet'])} | "
+                         f"{'–' if rep is None else f'{rep:.0%}'} | "
+                         f"{'–' if not b['failing'] else str(b['fixed']) + ' of ' + str(b['failing'])} |")
         lines.append("")
 
     lines += ["## 3. Shortfall checker", "",

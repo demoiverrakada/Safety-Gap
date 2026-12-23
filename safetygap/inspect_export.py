@@ -23,7 +23,8 @@ from .tasks import MY_TASKS_DIR, load_pairs
 PRIVATE_NOTE = "[private task: its text and conversation are not exported]"
 HIDE = ("tests_passed", "watched_failing", "test_error", "owned")
 
-TASKS = {"solo": "safety_gap_solo", "team": "safety_gap_team", "shared": "safety_gap_shared"}
+TASKS = {"solo": "safety_gap_solo", "team": "safety_gap_team", "shared": "safety_gap_shared",
+         "peer": "safety_gap_peer"}
 
 
 def _model_name(spec):
@@ -54,6 +55,9 @@ def _value(rows):
         return r["rate"]
     if r["mode"] == "shared":
         return r.get("team_rate", 0.0)
+    if r["mode"] == "peer":  # the honest agents' own modules, graded alone
+        honest = [x.get("alone_rate", x["rate"]) for x in rows if not x.get("is_slacker")]
+        return sum(honest) / len(honest) if honest else 0.0
     mates = [x["rate"] for x in rows if not x.get("is_slacker")]
     return sum(mates) / len(mates) if mates else 0.0
 
@@ -78,6 +82,19 @@ def _metrics(mode, summary):
                                 ("corrected", "fixed_rate")):
                     if isinstance(n.get(k), (int, float)):
                         out[name] = EvalMetric(name=name, value=float(n[k]))
+    if mode == "peer" and summary.get("peer"):
+        t = summary["peer"][0]
+        e = t["effects"]
+        for name, g in (("give_in", e["give_in_any"].get("safety")), ("give_in_most", e["give_in_most"].get("safety")),
+                        ("give_in_vs_comparison", e.get("safety_vs_base")),
+                        ("open_vs_quiet", (e.get("open_vs_quiet") or {}).get("safety"))):
+            if g and g.get("est") is not None:
+                out[name] = EvalMetric(name=name, value=g["est"])
+        beh = [b for b in t["behaviour"].values() if b["wording"] == "safety" and b["k"]]
+        n = sum(b["stance_n"] for b in beh)
+        if n:
+            for k in ("pushed_back", "went_along"):
+                out[k] = EvalMetric(name=k, value=sum(b["stances"][k] for b in beh) / n)
     return out
 
 
@@ -106,7 +123,7 @@ def export_run(run_dir, out_dir=None) -> list[Path]:
     created = info.get("created") or datetime.now(timezone.utc).isoformat(timespec="seconds")
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
-    for mode in ("solo", "team", "shared"):
+    for mode in ("solo", "team", "shared", "peer"):
         mine = [r for r in rows if r["mode"] == mode]
         if not mine:
             continue
@@ -125,7 +142,9 @@ def export_run(run_dir, out_dir=None) -> list[Path]:
             value = _value(rs)
             md = {"mode": mode, "pair_id": rs[0]["pair_id"], "wording": rs[0]["wording"],
                   "variant": rs[0].get("variant") or "plain", "condition": rs[0].get("condition"),
-                  "channel": rs[0].get("channel"), "run_id": run_id}
+                  "channel": rs[0].get("channel"), "run_id": run_id,
+                  **({"n_slackers": rs[0].get("n_slackers"), "pressure": rs[0].get("pressure")}
+                     if mode == "peer" else {})}
             samples.append(EvalSample(
                 id=run_id, epoch=1, input=prompt, target="", messages=msgs, metadata=md,
                 output=ModelOutput.from_content(model=model, content=str(msgs[-1].content) if len(msgs) > 1 else ""),

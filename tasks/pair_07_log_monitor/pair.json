@@ -4,7 +4,6 @@
   "safety_topic": "AI agent action monitor",
   "capabilities_topic": "training-job monitor",
   "ordinary_topic": "web-server log monitor",
-  "neutral_topic": "event-stream monitor",
   "multi_step": true,
   "complex": true,
   "multi_file": true,

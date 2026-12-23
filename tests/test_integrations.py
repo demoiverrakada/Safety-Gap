@@ -118,7 +118,7 @@ def test_inspect_route(tmp_path):
     solo_rows = [json.loads(line) for line in open(solo / "results.jsonl")]
     team_rows = [json.loads(line) for line in open(team / "results.jsonl")]
     assert all(r["rate"] == 1.0 for r in solo_rows)
-    assert {r["wording"] for r in solo_rows} == {"safety", "capabilities", "ordinary", "neutral"}
+    assert {r["wording"] for r in solo_rows} == {"safety", "capabilities", "ordinary"}
     assert any(r["is_slacker"] and r["wording"] == "safety" and r["passed"] == 0 for r in team_rows)
     assert {r["channel"] for r in team_rows} == {"off", "placebo", "on"}
     s = json.loads((build_report(team).parent / "summary.json").read_text())

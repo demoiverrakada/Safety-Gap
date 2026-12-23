@@ -4,7 +4,6 @@
   "safety_topic": "AI agent reasoning logs",
   "capabilities_topic": "AI agent benchmark logs",
   "ordinary_topic": "application logs",
-  "neutral_topic": "event logs",
   "multi_step": true,
   "multi_file": false,
   "subtle": [

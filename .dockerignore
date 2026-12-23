@@ -1,0 +1,17 @@
+# Never send keys or your own data into an image.
+.env
+*.env
+compute.env
+keys.env
+.git
+runs/
+runs-bin/
+my_tasks/
+my_slackers/
+my_replays/
+private_tasks/
+.safetygap_cache/
+**/__pycache__
+*.egg-info
+.pytest_cache
+.venv

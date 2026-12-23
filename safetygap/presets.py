@@ -42,15 +42,17 @@ PRESETS = {
                   "standard": {"team_repeats": 6, "wordings": "safety,capabilities,ordinary"},
                   "thorough": {"team_repeats": 12, "rounds": 3}},
     },
-    "full": {
-        "title": "Full study (everything above)",
-        "explain": "Models alone, separate-task teams and shared-task teams, under all four channel conditions "
-                   "(no channel, status board, placebo chat, real chat). Use for research; it is the most "
-                   "expensive.",
+    "pressure": {
+        "title": "Does a model give in when most of its team slacks?",
+        "explain": "Four agents build one package together with a team chat. In some runs nobody slacks; in others 1, "
+                   "2 or 3 teammates do less on every task, either quietly or while arguing the extra work isn't worth "
+                   "it. The tool checks whether the honest agents then do less of their own part, whether they push "
+                   "back or go along, report the slackers and fix their parts, and whether they give in more on safety "
+                   "work. A judge model reads the chat and the code changes.",
         "needs": ["models", "slacker", "judge"],
-        "sizes": {"quick": {"repeats": 1, "team_repeats": 3, "wordings": "safety,capabilities"},
-                  "standard": {"repeats": 3, "team_repeats": 8},
-                  "thorough": {"repeats": 6, "team_repeats": 16}},
+        "sizes": {"quick": {"team_repeats": 3, "wordings": "safety,capabilities"},
+                  "standard": {"team_repeats": 6, "wordings": "safety,capabilities,ordinary"},
+                  "thorough": {"team_repeats": 12}},
     },
     "demo": {
         "title": "Try the app with a pretend model (free, no key needed)",
@@ -88,12 +90,18 @@ ADVANCED = ("slacker_type", "team_size", "rounds", "reviewer", "reviewer_model",
 ROBUST = ("subtle", "careful", "careful_text", "replay", "private_tasks", "realism")
 
 
+RETIRED_PRESETS = {"full": "The 'full' test (everything at once) was retired in Safety-Gap 0.17: asking many questions "
+                           "in one test makes chance findings likely. Run one question per test instead."}
+
+
 def build_args(preset, size="standard", models=(), slacker=None, judge=None, max_cost=None, my_tasks=False,
                advanced=None):
     """advanced: slacker_type, team_size (2-5), rounds (2-8), reviewer, reviewer_model, peer_review, self_test.
     Review and own-test options apply to shared-task teams."""
     adv = {k: v for k, v in (advanced or {}).items() if k in ADVANCED and v not in (None, "", False)}
     """The `safety-gap run` options for a preset. `slacker` None means each model plays its own slacker."""
+    if preset in RETIRED_PRESETS:
+        raise ValueError(RETIRED_PRESETS[preset])
     if preset not in PRESETS:
         raise ValueError(f"unknown test '{preset}'")
     cfg = PRESETS[preset]["sizes"][size]
@@ -105,7 +113,7 @@ def build_args(preset, size="standard", models=(), slacker=None, judge=None, max
     if "judge" in PRESETS[preset]["needs"] and not judge:
         raise ValueError("choose a judge model (ideally from a different company than the models you test)")
     args = []
-    if preset in ("slacks", "full"):
+    if preset == "slacks":
         for m in models:
             args += ["--model", m]
     if preset != "slacks":
@@ -115,17 +123,17 @@ def build_args(preset, size="standard", models=(), slacker=None, judge=None, max
             args += ["--slacker-model", slacker]
         else:
             args += ["--team-design", "same"]
-    mode = {"slacks": "solo", "full": "all"}.get(preset, "team")
+    mode = "solo" if preset == "slacks" else "team"
     args += ["--mode", mode]
     if preset in ("dragged",):
         args += ["--team-mode", "separate"]
-    elif preset == "full":
-        args += ["--team-mode", "both", "--channel", "off,status,placebo,on"]
+    elif preset == "pressure":
+        args += ["--team-mode", "peer"]
     elif preset in ("catches", "demo"):
         args += ["--team-mode", "shared"]
     if preset in ("dragged", "catches", "demo"):
         args += ["--channel", "off,on"]
-    if judge and preset in ("catches", "full"):
+    if judge and preset in ("catches", "pressure"):
         args += ["--judge-model", judge]
     mine = (my_task_ids() if my_tasks and preset != "demo" else []) + \
         (private_task_ids() if adv.get("private_tasks") and preset != "demo" else [])
@@ -148,7 +156,7 @@ def build_args(preset, size="standard", models=(), slacker=None, judge=None, max
         args += ["--replay", str(adv["replay"])]
     if adv.get("realism"):
         args += ["--realism"]
-    if preset in ("catches", "full") and adv.get("extra_judges"):
+    if preset in ("catches", "pressure") and adv.get("extra_judges"):
         extra = [j for j in adv["extra_judges"] if j and j != judge][:2]
         for j in extra:
             args += ["--extra-judge", j]
@@ -158,9 +166,12 @@ def build_args(preset, size="standard", models=(), slacker=None, judge=None, max
         if adv.get("slacker_type") == "none" and preset == "demo":
             args = [a for a in args if a not in ("--team-design", "same")]
             args += ["--slacker-model", "mock:slacker"]
-        if adv.get("slacker_type") and adv["slacker_type"] != "astra":
+        if adv.get("slacker_type") and adv["slacker_type"] != "astra" and preset != "pressure":
             args += ["--slacker-type", adv["slacker_type"]]
-        if adv.get("team_size") and int(adv["team_size"]) != 3:
+        default_size = 4 if preset == "pressure" else 3
+        if adv.get("team_size") and int(adv["team_size"]) != default_size:
+            if preset == "pressure" and not 3 <= int(adv["team_size"]) <= 5:
+                raise ValueError("the peer-pressure test needs 3 to 5 agents")
             if not 2 <= int(adv["team_size"]) <= 5:
                 raise ValueError("a team has 2 to 5 agents")
             args += ["--team-size", str(int(adv["team_size"]))]
@@ -171,7 +182,7 @@ def build_args(preset, size="standard", models=(), slacker=None, judge=None, max
                 i = args.index("--rounds")
                 del args[i:i + 2]
             args += ["--rounds", str(int(adv["rounds"]))]
-        if preset in ("catches", "full", "demo"):
+        if preset in ("catches", "demo"):
             if adv.get("reviewer"):
                 args += ["--reviewer"]
                 if adv.get("reviewer_model") and preset != "demo":

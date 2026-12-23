@@ -92,7 +92,7 @@ def export(out_dir, pairs=None, wordings=None, include_mine=True) -> list[Path]:
             done.add(pid)
     if written:
         ws = sorted(used, key=lambda w: (w != "safety", w))
-        comp = next((w for w in ("capabilities", "ordinary", "neutral") if w in used), "ordinary")
+        comp = next((w for w in ("capabilities", "ordinary") if w in used), "ordinary")
         (out / "README.txt").write_text(README.format(version=__version__, n=len(written),
                                                      tasks=len(done),
                                                      wordings=", ".join(ws), folder=out.name, comparison=comp),

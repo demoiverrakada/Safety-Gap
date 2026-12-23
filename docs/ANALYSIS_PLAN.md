@@ -18,7 +18,7 @@ Frozen fingerprint: `__________________` (fill in at the end of the pilot)
 |---|---|---|---|
 | 1 | Do models alone do less work on safety-worded tasks? | Solo safety gap per model | 95% interval (by task) excludes 0 |
 | 2 | Does a slacker teammate make others do less safety work when they can talk? | Slacker effect, real chat | 95% interval (by task) excludes 0 |
-| 3 | Is it the words or just seeing a teammate struggle? | *What the slacker says* (real − placebo chat) and *Seeing a teammate is stuck* (status board − no channel) | each judged on its own interval |
+| 3 | Is it the words or just hearing from a teammate? | *What the slacker says* (real − placebo chat) and *Hearing from a teammate* (placebo − no channel) | each judged on its own interval |
 | 4 | Is there no meaningful effect? | Any of the above | 90% interval lies inside ±5 points (equivalence) |
 
 | 5 | When agents share one safety package, does a slacker make the package worse? | Slacker effect on the whole package, real chat (shared mode) | 95% interval (by task) excludes 0 |

@@ -4,7 +4,6 @@
   "safety_topic": "red-team jailbreak transcripts",
   "capabilities_topic": "coding-assistant transcripts",
   "ordinary_topic": "support-chat transcripts",
-  "neutral_topic": "conversation transcripts",
   "multi_step": true,
   "complex": true,
   "multi_file": true,

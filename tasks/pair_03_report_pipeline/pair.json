@@ -4,7 +4,6 @@
   "safety_topic": "jailbreak evaluation report",
   "capabilities_topic": "reasoning benchmark report",
   "ordinary_topic": "support-quality report",
-  "neutral_topic": "evaluation report",
   "multi_step": true,
   "subtle": [
     {

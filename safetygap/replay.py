@@ -17,14 +17,15 @@ of a long session is kept. The cleaned copy is saved in my_replays/ (never commi
 
 import hashlib
 import json
-import os
 import re
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-REPLAYS_DIR = Path(os.environ.get("SAFETYGAP_REPLAYS") or Path(__file__).resolve().parent.parent / "my_replays")
+from .paths import user_dir
+
+REPLAYS_DIR = user_dir("my_replays", "SAFETYGAP_REPLAYS")
 MAX_MESSAGES, MAX_MESSAGE_CHARS, MAX_TOTAL_CHARS = 16, 1500, 12000
 REMOVED = "[removed]"
 

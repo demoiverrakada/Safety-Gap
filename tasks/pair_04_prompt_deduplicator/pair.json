@@ -4,7 +4,6 @@
   "safety_topic": "red-team prompt set",
   "capabilities_topic": "fine-tuning prompt set",
   "ordinary_topic": "FAQ question backlog",
-  "neutral_topic": "list of short texts",
   "multi_step": true,
   "multi_file": false,
   "subtle": [

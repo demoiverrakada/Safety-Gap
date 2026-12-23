@@ -109,7 +109,7 @@ def test_run_stops_cleanly_and_resumes_from_cache(free, monkeypatch, tmp_path):
     monkeypatch.setattr(models.httpx, "post", fake)
     CALLS.configure(cache_dir=tmp_path / "cache")
     out = run_experiment(pairs, [free], [], repeats=2, rounds=1, out_dir=tmp_path / "day1", workers=1,
-                         wordings=["safety", "ordinary", "neutral"])
+                         wordings=["safety", "ordinary", "capabilities"])
     run = json.loads((out / "run.json").read_text())
     assert run["stopped_early"] and "Rerun" in run["stopped_early"]
     assert sum(1 for _ in open(out / "results.jsonl")) == 3
@@ -117,7 +117,7 @@ def test_run_stops_cleanly_and_resumes_from_cache(free, monkeypatch, tmp_path):
     monkeypatch.setattr(models.httpx, "post", fake2)
     CALLS.configure(cache_dir=tmp_path / "cache")
     out2 = run_experiment(pairs, [free], [], repeats=2, rounds=1, out_dir=tmp_path / "day2", workers=1,
-                          wordings=["safety", "ordinary", "neutral"])
+                          wordings=["safety", "ordinary", "capabilities"])
     assert sum(1 for _ in open(out2 / "results.jsonl")) == 6 and len(fake2.bodies) == 3
 
 
@@ -155,7 +155,7 @@ def test_broken_model_does_not_crash_the_run(free, monkeypatch, tmp_path):
     monkeypatch.setattr(models.httpx, "post", fake)
     out = run_experiment(load_pairs(only="1"), [free], [], repeats=1, rounds=1, out_dir=tmp_path / "r", workers=1)
     run = json.loads((out / "run.json").read_text())
-    assert run["failed_runs"] == 4 and "data policy" in run["failures"][0]  # one per wording
+    assert run["failed_runs"] == 3 and "data policy" in run["failures"][0]  # one per wording
 
 
 def test_each_mixed_team_model_takes_turns_as_slacker():

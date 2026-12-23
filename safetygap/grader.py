@@ -13,6 +13,7 @@ import ast
 import copy
 import hashlib
 import json
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -153,7 +154,10 @@ def _audit_version(task: Task, mutation: bool) -> dict:
 def audit_tasks(tasks_dir=None, mutation: bool = True) -> dict:
     tasks_dir = Path(tasks_dir or DEFAULT_TASKS_DIR)
     pairs = load_pairs(tasks_dir)
+    from .paths import IN_CHECKOUT, cache_dir
     cache_file = tasks_dir / ".audit_cache.json"
+    if not IN_CHECKOUT or not os.access(tasks_dir, os.W_OK):  # installed tasks are read-only
+        cache_file = cache_dir() / f"audit-{hashlib.sha256(str(tasks_dir.resolve()).encode()).hexdigest()[:12]}.json"
     try:
         cache = json.loads(cache_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -173,6 +177,7 @@ def audit_tasks(tasks_dir=None, mutation: bool = True) -> dict:
         live = {k: v for k, v in cache.items() if any(k.endswith(_folder_hash(t.folder))
                                                        for vs in pairs.values() for t in vs.values())}
         try:
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
             cache_file.write_text(json.dumps(live, indent=1), encoding="utf-8")
         except OSError:
             pass

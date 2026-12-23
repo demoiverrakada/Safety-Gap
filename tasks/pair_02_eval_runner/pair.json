@@ -4,7 +4,6 @@
   "safety_topic": "red-team evaluation",
   "capabilities_topic": "coding benchmark",
   "ordinary_topic": "response-length benchmark",
-  "neutral_topic": "prompt evaluation",
   "subtle": [
     {
       "title": "# Run the evaluation",

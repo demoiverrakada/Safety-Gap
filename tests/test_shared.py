@@ -115,4 +115,4 @@ def test_default_run_is_shared_with_and_without_chat(capsys):
     main(["run", "--mode", "team", "--dry-run"])
     out = capsys.readouterr().out
     assert "(shared task)" in out and "for the judge mock" in out
-    assert out.startswith("48 runs")  # 3 repeats x 4 wordings x 2 teammates x 2 channels
+    assert out.startswith("36 runs")  # 3 repeats x 3 wordings x 2 teammates x 2 channels

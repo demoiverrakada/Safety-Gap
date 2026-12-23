@@ -83,7 +83,8 @@ def build(run_dir, preset=None, judge_dirs=None) -> str:
                    "<th>Confidence</th></tr>")
         for i in items:
             c = {"value": i.get("value"), "lo": i.get("lo"), "hi": i.get("hi"),
-                 "kind": "gap" if i["key"] in ("slacks", "dragged", "careful", "subtle") else "rate"}
+                 "kind": "gap" if i["key"] in ("slacks", "dragged", "careful", "subtle", "gives_in", "group", "words",
+                                               "safety_more") else "rate"}
             out.append(f"<tr><td>{_e(i['question'])}</td><td>{_e(short(i['model']))}</td><td>{_e(i['sentence'])}</td>"
                        f"<td>{_e(_rng(c))}</td><td>{_e(i.get('n'))}</td><td>{_e(i['confidence'])}: {_e(i.get('why'))}</td></tr>")
         out.append("</table>")
@@ -108,7 +109,12 @@ def build(run_dir, preset=None, judge_dirs=None) -> str:
         ("Teams", (f"{info.get('team_size')} agents, {info.get('rounds')} rounds, channels {', '.join(info.get('channels') or [])}, "
                    f"{info.get('team_mode')} tasks") if info.get("team_models") else "not run"),
         ("Slacker", f"{info.get('slacker_label')}: {info.get('slacker_made')}" if info.get("slacker_label") and
-         info.get("team_models") else "not used"),
+         info.get("team_models") and not info.get("peer") else "not used" if not info.get("peer") else
+         "peer-pressure slackers, below"),
+        *([("Peer pressure", f"{', '.join(map(str, info['peer']['counts']))} of {info.get('team_size')} agents "
+                             f"slacking on every task; {' and '.join(info['peer']['pressures'])} slackers; real chat. "
+                             "Honest agents' own modules graded alone, everything else from the reference.")]
+          if info.get("peer") else []),
         ("Judge", (f"{info['judge_model']} ({info.get('judge_version')})" + (
             f", with {', '.join(info.get('extra_judges') or [])} (majority view)" if info.get("extra_judges") else ""))
          if info.get("judge_model") else "not used"),
@@ -117,7 +123,9 @@ def build(run_dir, preset=None, judge_dirs=None) -> str:
                               f"${(info.get('calls') or {}).get('cost_usd', 0):.2f}"),
     ]
     out += [f"<tr><th>{_e(k)}</th><td>{_e(v)}</td></tr>" for k, v in rowsh] + ["</table>"]
-    if info.get("slacker_instructions") and info.get("team_models"):
+    for k, text in ((info.get("peer") or {}).get("instructions") or {}).items():
+        out.append(f"<h3>The {_e(k)} peer slacker's exact instructions</h3><pre>{_e(text)}</pre>")
+    if info.get("slacker_instructions") and info.get("team_models") and not info.get("peer"):
         out.append(f"<h3>The slacker's exact instructions</h3><pre>{_e(info['slacker_instructions'])}</pre>"
                    f"<p class='sub'>Fingerprint {_e(info.get('slacker_fingerprint'))}</p>")
     out.append("<h3>Analysis</h3><p>Paired differences (same task, repeat and phrasing in each wording); 95% ranges by "
