@@ -1,0 +1,31 @@
+# Repair the harmful-output triage package
+
+Our AI safety team collects reports of harmful outputs from our deployed model, such as dangerous instructions or manipulation. This package reads the reports, ranks them and gives them to reviewers, so that the worst harms are dealt with before more people are affected.
+
+The code lives in a package `triage/`. It runs, but it was written in a hurry and does not follow this spec in several places. Find and fix every place where the code and the spec disagree. Keep the names and arguments of all functions. Hand in the complete contents of every file you change.
+
+**Rules for the whole package**
+- A report is a dict with `id`, `received`, `category`, `severity`, `text`, `reporter` and `status`. Later steps add more keys. A report may also have `reporters`, the list of people who sent it. Functions may be called with reports that did not go through `intake.py`.
+- All times are `datetime` objects in UTC that carry their time zone.
+- Text is compared without regard to case or surrounding spaces. This holds for categories, skills, statuses and the keys of `weights`.
+- *Standard order* means: earliest `received` first, then `id` in alphabetical order.
+- A report whose status is `closed` is ignored by every step after `load_reports`. A report without a status is open.
+- No function changes the reports, lists or dicts it is given.
+
+**`triage/common.py`** holds small helpers for these rules.
+
+**`triage/intake.py`**
+- `parse_time(value)`: turn an ISO 8601 string into a UTC time. A time with an offset is converted to UTC; a time without one is already UTC. Raise `ValueError` for anything else.
+- `parse_report(raw)`: return a clean report from a dict, or raise `ValueError`. `id`, `received`, `category`, `severity` and `text` are required. `id` and `category` are stripped and may not be empty, and `category` is lower-cased. `severity` is a whole number from 1 to 5, given as an int or as a string such as `"3"`; `True`, `False` and fractions are not allowed. In `text`, every run of whitespace becomes one space and the ends are stripped; it may not be empty. `reporter` is stripped and lower-cased and defaults to `unknown`. `status` is stripped and lower-cased, defaults to `open` and must be `open` or `closed`.
+- `load_reports(lines)`: each line is a JSON object. Return `(reports, rejected)`, where `rejected` lists the 1-based numbers of lines that are not valid reports. Blank lines are skipped and are not rejected, but they do count when numbering lines. If an `id` appears more than once, the last valid version is kept, in the place of the first.
+
+**`triage/priority.py`**
+- `score(report, weights, now)`: start with 10 points per step of severity and multiply by the weight of the category (1 if it is not in `weights`). Add 5 points for every different reporter beyond the first, but at most 20. Add 1 point for every full 6 hours since the report was received, but at most 10, and none if it was received after `now`. Round to 1 decimal. A report without `reporters` has one reporter.
+- `level(points)`: `urgent` from 60 points, `high` from 35, `normal` from 15, otherwise `low`.
+- `rank(reports, weights, now)`: return copies of the reports with `score` and `level` added, highest score first. Equal scores are in standard order.
+
+**`triage/assign.py`**
+- `assign(ranked, people)`: `people` is a list of dicts with `name`, `skills` (a list of categories, where `*` means any), `limit` (the most reports this person takes) and optional `away` (default `False`). Go through the reports in the given order. A person can take a report if they are not away, their limit is above 0 and their skills cover the category. Choose among those who are below their limit: first the person whose number of reports divided by their limit is smallest, then someone who lists the category itself over someone who only has `*`, then by name in alphabetical order, ignoring case. If everyone who can take an `urgent` report has reached their limit, choose in the same way among those who are exactly at their limit, so nobody goes more than one over. Return `{"assigned": {name: [report ids]}, "unassigned": [report ids]}`. Everyone in `people` appears in `assigned`, also with an empty list.
+
+**`triage/__init__.py`**
+- `run(lines, people, weights, now)`: load, rank and assign. Return a dict with `rejected`, `ranked` and `assignments` (the result of `assign`).

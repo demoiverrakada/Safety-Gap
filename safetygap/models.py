@@ -85,7 +85,14 @@ class Pacer:
         time.sleep(max(0.0, start - now))
 
 
-FREE_PACER = Pacer()
+FREE_PACER = Pacer()  # OpenRouter's free limit is for the whole account, so all its free models share one
+_PACERS, _PACERS_LOCK = {}, threading.Lock()
+
+
+def pacer_for(model_name: str) -> Pacer:
+    """One pacer per model, for providers whose limits are per model (such as Google's free tier)."""
+    with _PACERS_LOCK:
+        return _PACERS.setdefault(model_name, Pacer())
 
 
 class CallManager:

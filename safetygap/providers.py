@@ -39,6 +39,10 @@ PROVIDERS = {
                  "base_url": "https://api.deepseek.com/v1", "key_url": "https://platform.deepseek.com/api_keys"},
     "xai": {"label": "xAI (Grok)", "key_env": "XAI_API_KEY", "kind": "openai", "price_prefix": "x-ai/",
             "base_url": "https://api.x.ai/v1", "key_url": "https://console.x.ai"},
+    "nvidia": {"label": "NVIDIA", "key_env": "NVIDIA_API_KEY", "kind": "openai",
+               "base_url": "https://integrate.api.nvidia.com/v1", "key_url": "https://build.nvidia.com/settings/api-keys",
+               "note": "Free for prototyping: many open models, about 40 requests a minute each.",
+               "timeout": 1200, "stream": True},  # its gateway gives up (504) on long replies that are not streamed  # free models write about 20 tokens a second, so a long reply takes minutes
     "ollama": {"label": "Ollama (on this computer)", "kind": "openai", "local": True, "base_env": "OLLAMA_BASE_URL",
                "base_url": "http://localhost:11434/v1", "key_url": "https://ollama.com/download",
                "note": "Free and private: the model runs on your own computer. Needs a strong computer."},
@@ -124,6 +128,58 @@ def price_for(spec):
 
 # ---------------------------------------------------------------- direct models
 
+def _note_retry(model, status, text, attempt):
+    """Show a refused attempt on the live page; otherwise retries are invisible and a run only looks slow."""
+    from .live import LIVE
+    try:
+        detail = json.loads(text)
+        detail = (detail[0] if isinstance(detail, list) else detail).get("error", {}).get("message", "")
+    except (ValueError, AttributeError, IndexError):
+        detail = text
+    LIVE.emit({"type": "error", "message": f"{model}: refused with {status}, retrying (attempt {attempt}): "
+                                           f"{str(detail)[:160]}"})
+
+
+class _Streamed:
+    """A streamed reply put back together, so the request loop can treat it like an ordinary one."""
+
+    def __init__(self, status_code, text="", data=None, headers=None):
+        self.status_code, self.text, self._data, self.headers = status_code, text, data, headers or {}
+
+    def json(self):
+        return self._data
+
+
+def _post_streamed(url, body, headers, timeout):
+    """POST with stream=True and join the pieces: for providers that cut off replies that take minutes."""
+    body = {**body, "stream": True, "stream_options": {"include_usage": True}}
+    content, reasoning, finish, usage, model = [], [], None, {}, None
+    with httpx.stream("POST", url, json=body, headers=headers,
+                      timeout=httpx.Timeout(timeout, connect=30, read=300)) as r:
+        if r.status_code != 200:
+            return _Streamed(r.status_code, r.read().decode("utf-8", "replace"), headers=r.headers)
+        for line in r.iter_lines():
+            if not line.startswith("data:"):
+                continue
+            piece = line[5:].strip()
+            if piece == "[DONE]":
+                break
+            try:
+                d = json.loads(piece)
+            except ValueError:
+                continue
+            model, usage = d.get("model") or model, d.get("usage") or usage
+            for choice in d.get("choices") or []:
+                delta = choice.get("delta") or {}
+                content.append(delta.get("content") or "")
+                reasoning.append(delta.get("reasoning_content") or delta.get("reasoning") or "")
+                finish = choice.get("finish_reason") or finish
+        got = r.headers
+    message = {"content": "".join(content), "reasoning_content": "".join(reasoning) or None}
+    return _Streamed(200, "", {"model": model, "usage": usage, "choices": [{"finish_reason": finish, "message": message}]},
+                     got)
+
+
 class _DirectBase:
     """Shared request loop: cache, budget, retries, rate limits and clear errors."""
     timeout = 300
@@ -144,6 +200,7 @@ class _DirectBase:
                      "price_known": self.price is not None}
         if self.local:
             self.timeout = 900
+        self.timeout = p.get("timeout", self.timeout)
 
     def _cost(self, tokens_in, tokens_out):
         if self.price is None:
@@ -161,14 +218,17 @@ class _DirectBase:
             CALLS.record({**hit["log"], "cached": True, "cost": 0.0})
             return hit["text"]
         body = self._body(messages, meta["seed"])
-        failures = rate_limited = adapted = 0
+        failures = rate_limited = adapted = overloaded = 0
         while True:
             CALLS.reserve()
             if self.rpm:
-                from .models import FREE_PACER
-                FREE_PACER.wait(self.rpm)
+                from .models import pacer_for
+                pacer_for(self.name).wait(self.rpm)  # limits of direct providers are per model
             try:
-                r = httpx.post(self._url(), json=body, headers=self._headers(), timeout=self.timeout)
+                if PROVIDERS[self.provider].get("stream"):
+                    r = _post_streamed(self._url(), body, self._headers(), self.timeout)
+                else:
+                    r = httpx.post(self._url(), json=body, headers=self._headers(), timeout=self.timeout)
             except httpx.ConnectError as e:
                 hint = (f" Is {self.label.split(' (')[0]} running on this computer?" if self.local else "")
                 if failures >= 2:
@@ -178,6 +238,7 @@ class _DirectBase:
                 continue
             except httpx.HTTPError as e:
                 failures += 1
+                _note_retry(self.name, type(e).__name__, str(e), failures)  # e.g. a timeout, otherwise invisible
                 if failures >= self.retries:
                     raise RuntimeError(f"{self.name} failed after {failures} attempts: {e}") from e
                 time.sleep(2 ** failures)
@@ -216,16 +277,24 @@ class _DirectBase:
                 rate_limited += 1
                 if rate_limited > 8:
                     raise RuntimeError(f"{self.name} kept hitting {self.label}'s rate limit")
+                _note_retry(self.name, r.status_code, text, rate_limited)
                 wait = r.headers.get("retry-after")
                 time.sleep(min(float(wait) if wait and wait.replace(".", "").isdigit() else 10 * rate_limited, 120))
                 continue
             if r.status_code == 400 and adapted < 3 and self._adapt(body, low):
                 adapted += 1
                 continue
+            if r.status_code in (503, 529) and overloaded < 8:
+                # "Overloaded" / "high demand": the provider is busy, not broken, so wait longer before giving up.
+                overloaded += 1
+                _note_retry(self.name, r.status_code, text, overloaded)
+                time.sleep(min(15 * overloaded, 90))
+                continue
             if r.status_code in (500, 502, 503, 504, 529):
                 failures += 1
                 if failures >= self.retries:
                     raise RuntimeError(f"{self.name}: {self.label} kept failing ({r.status_code}): {text[:200]}")
+                _note_retry(self.name, r.status_code, text, failures)
                 time.sleep(2 ** failures)
                 continue
             if r.status_code == 404:

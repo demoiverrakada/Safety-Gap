@@ -23,8 +23,9 @@ def test_every_task_has_a_capabilities_wording_that_differs_only_in_framing():
         cap, safe, ordn = v["capabilities"], v["safety"], v["ordinary"]
         r = grade(cap, cap.reference)
         assert r.passed == r.total > 0, pid
-        assert grade(cap, cap.starter).passed <= 1, pid
-        assert json.loads((cap.folder.parent / "pair.json").read_text())["capabilities_topic"]
+        # Starters are empty functions, except in repair tasks, where they are a faulty package.
+        assert grade(cap, cap.starter).passed <= (0.2 * r.total if cap.meta.get("repair") else 1), pid
+        assert cap.meta["capabilities_topic"]
         for k in range(3):
             c, s, o = (t.description_for(k).splitlines() for t in (cap, safe, ordn))
             assert len(c) == len(s) == len(o)

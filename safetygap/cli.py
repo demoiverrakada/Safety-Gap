@@ -157,6 +157,8 @@ def make_parser():
     sc.add_argument("--cache-dir", type=Path, default=Path(".safetygap_cache"))
     sc.add_argument("--out", type=Path, default=None, help="output folder (default runs/slacker-check-<time>)")
     sc.add_argument("--dry-run", action="store_true")
+    sc.add_argument("--record-live", action="store_true",
+                    help="write live.jsonl in the output folder, for: safety-gap live <folder>")
     sc.add_argument("--slacker-type", default="astra",
                     help="a built-in kind, custom:<name>, or none (does the model slack by itself?)")
 
@@ -312,7 +314,20 @@ def main(argv=None):
         (out / "STOP").unlink(missing_ok=True)
         CALLS.configure(log_path=out / "calls.jsonl", cache_dir=args.cache_dir, max_calls=args.max_calls,
                         stop_file=out / "STOP")
-        ok = print_check(check_slacker(models, pairs, args.repeats, out_dir=out, workers=args.workers))
+        if args.record_live:
+            from .agents import slacker_label
+            from .live import LIVE
+            LIVE.configure(out / "live.jsonl")
+            per = n // len(models) if models else 0
+            LIVE.emit({"type": "plan", "runs": n, "total_calls": n, "calls": {m.name: per for m in models},
+                       "slackers": [], "max_calls": args.max_calls, "out": str(out), "wordings": ["safety", "ordinary"],
+                       "rounds": 1, "slacker_label": f"slacker check: {slacker_label()} (each task normal and as slacker)"})
+        result = check_slacker(models, pairs, args.repeats, out_dir=out, workers=args.workers)
+        if args.record_live:
+            LIVE.emit({"type": "finished", "stopped_early": result.get("stopped_early"),
+                       "failed_runs": len(result.get("failures") or []), "failures": (result.get("failures") or [])[:5],
+                       "calls": CALLS.stats()})
+        ok = print_check(result)
         print(f"Details in {out / 'slacker_check.json'}; replies: safety-gap live {out}")
         sys.exit(0 if ok else 1)
     if args.command == "to-inspect":
