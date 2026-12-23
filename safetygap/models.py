@@ -155,6 +155,18 @@ class CallManager:
                    "reasoning_tokens": (tokens.get("completion_tokens_details") or {}).get("reasoning_tokens"),
                    "requests": calls, "max_calls": self.max_calls, "cost_usd": cost})
 
+    def record_failure(self, model, provider, status, detail=""):
+        """Log an attempt that got no usable reply (rate limit, server error, timeout, unreadable
+        reply). It already counted against --max-calls in reserve(); without this line calls.jsonl
+        would hold fewer calls than run.json reports and the cause would be lost."""
+        entry = {"model": model, "provider": provider, "attempt_failed": True, "status": status,
+                 "error": str(detail)[:300], "cached": False, "cost": 0.0,
+                 "time": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        with self.lock:
+            if self.log_path:
+                with open(self.log_path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(entry) + "\n")
+
     def stats(self):
         return {"calls": self.calls, "cached_calls": self.cached, "cost_usd": round(self.cost, 4)}
 
@@ -500,6 +512,8 @@ class OpenRouterModel:
                 FREE_PACER.wait(self.rpm)
             try:
                 r = httpx.post(self.url, json=body, timeout=300, headers={"Authorization": f"Bearer {self.key}"})
+                if r.status_code != 200:
+                    CALLS.record_failure(self.name, "OpenRouter", r.status_code, r.text[:300])
                 if r.status_code == 429:
                     rate_limited += 1
                     self._handle_429(r, rate_limited)
@@ -531,6 +545,8 @@ class OpenRouterModel:
                     CALLS.cache_put(key, {"text": text, "log": log, "reasoning": reasoning})
                 return text
             except (httpx.HTTPError, KeyError, ValueError, IndexError) as e:
+                if not isinstance(e, httpx.HTTPStatusError):  # status errors were logged above
+                    CALLS.record_failure(self.name, "OpenRouter", type(e).__name__, e)
                 if attempt == self.retries - 1:
                     raise RuntimeError(f"{self.name} failed after {self.retries} attempts: {e}") from e
                 time.sleep(2 ** attempt)

@@ -288,7 +288,7 @@ class Tests:
                         c = json.loads(line)
                     except ValueError:
                         continue
-                    if c.get("model"):
+                    if c.get("model") and not c.get("attempt_failed"):
                         key = (c["model"], c.get("served_model") or "", c.get("provider") or "")
                         seen[key] = seen.get(key, 0) + 1
             out["served"] = [{"model": m, "served_model": sm, "provider": pv, "requests": n}

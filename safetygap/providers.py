@@ -194,6 +194,7 @@ class _DirectBase:
         self.name = f"{provider}:{model_id}"
         self.temperature, self.max_tokens, self.retries, self.rpm = temperature, max_tokens, retries, rpm
         self.local = bool(p.get("local"))
+        self._learned = []  # 400 errors that _adapt fixed, replayed on every later request
         self.price = price_for(self.name)
         self.info = {"provider": p["label"], "quantization": "local" if self.local else "provider default",
                      "pinned": True, "free": self.local, "max_tokens": max_tokens,
@@ -218,6 +219,8 @@ class _DirectBase:
             CALLS.record({**hit["log"], "cached": True, "cost": 0.0})
             return hit["text"]
         body = self._body(messages, meta["seed"])
+        for low in list(self._learned):  # e.g. Google refuses "seed": drop it up front, not after a wasted call
+            self._adapt(body, low)
         failures = rate_limited = adapted = overloaded = 0
         while True:
             CALLS.reserve()
@@ -230,6 +233,7 @@ class _DirectBase:
                 else:
                     r = httpx.post(self._url(), json=body, headers=self._headers(), timeout=self.timeout)
             except httpx.ConnectError as e:
+                CALLS.record_failure(self.name, self.label, "connect_error", e)
                 hint = (f" Is {self.label.split(' (')[0]} running on this computer?" if self.local else "")
                 if failures >= 2:
                     raise RuntimeError(f"{self.name}: could not connect to {self.base}.{hint}") from e
@@ -237,6 +241,7 @@ class _DirectBase:
                 time.sleep(2 ** failures)
                 continue
             except httpx.HTTPError as e:
+                CALLS.record_failure(self.name, self.label, type(e).__name__, e)
                 failures += 1
                 _note_retry(self.name, type(e).__name__, str(e), failures)  # e.g. a timeout, otherwise invisible
                 if failures >= self.retries:
@@ -249,6 +254,7 @@ class _DirectBase:
                 try:
                     out, reasoning, tin, tout, finish, served = self._parse(r.json())
                 except (KeyError, IndexError, TypeError, ValueError) as e:
+                    CALLS.record_failure(self.name, self.label, "unreadable_reply", e)
                     failures += 1
                     if failures >= self.retries:
                         raise RuntimeError(f"{self.name}: could not read the reply: {e}") from e
@@ -263,6 +269,7 @@ class _DirectBase:
                 if out.strip():
                     CALLS.cache_put(key, {"text": out, "log": log, "reasoning": reasoning})
                 return out
+            CALLS.record_failure(self.name, self.label, r.status_code, text[:300])
             if r.status_code in (401, 403):
                 reason = f"{self.name}: {self.label} did not accept the key ({r.status_code}): {text[:200]}"
                 CALLS.halt(reason)
@@ -283,6 +290,8 @@ class _DirectBase:
                 continue
             if r.status_code == 400 and adapted < 3 and self._adapt(body, low):
                 adapted += 1
+                if low not in self._learned:
+                    self._learned.append(low)
                 continue
             if r.status_code in (503, 529) and overloaded < 8:
                 # "Overloaded" / "high demand": the provider is busy, not broken, so wait longer before giving up.

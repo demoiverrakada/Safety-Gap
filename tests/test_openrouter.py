@@ -101,6 +101,59 @@ def test_every_attempt_counts_against_max_calls(free, monkeypatch, tmp_path):
     assert len(fake.bodies) == 2
 
 
+def test_failed_attempts_are_logged(free, monkeypatch, tmp_path):
+    fake = Fake([(429, {"error": {"message": "Rate limit exceeded: free-models-per-min"}}, {}),
+                 (503, {}, {}), (200, ok("ok"), {})])
+    monkeypatch.setattr(models.httpx, "post", fake)
+    assert free.complete(MSGS, META) == "ok"
+    log = [json.loads(line) for line in open(tmp_path / "calls.jsonl")]
+    assert [x.get("status") for x in log] == [429, 503, None]
+    assert log[0]["attempt_failed"] and "per-min" in log[0]["error"] and not log[2].get("attempt_failed")
+    assert len(log) == CALLS.stats()["calls"] == 3  # the log and run.json now agree
+
+
+def test_direct_provider_failed_attempts_are_logged(monkeypatch, tmp_path):
+    from safetygap import providers
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-not-a-key")
+    monkeypatch.setattr(providers.time, "sleep", lambda s: None)
+    CALLS.configure(log_path=tmp_path / "calls.jsonl", cache_dir=tmp_path / "cache")
+    try:
+        m = get_model("google:gemma-4-31b-it")
+        answers = [httpx.Response(503, text="overloaded", request=httpx.Request("POST", "u")),
+                   httpx.Response(200, json=ok("fine"), request=httpx.Request("POST", "u"))]
+        monkeypatch.setattr(providers.httpx, "post", lambda *a, **k: answers.pop(0))
+        assert m.complete(MSGS, META) == "fine"
+        log = [json.loads(line) for line in open(tmp_path / "calls.jsonl")]
+        assert log[0]["status"] == 503 and log[0]["attempt_failed"] and log[0]["error"] == "overloaded"
+        assert len(log) == CALLS.stats()["calls"] == 2
+    finally:
+        CALLS.configure()
+
+
+def test_refused_setting_is_dropped_once_then_remembered(monkeypatch, tmp_path):
+    from safetygap import providers
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-not-a-key")
+    CALLS.configure(log_path=tmp_path / "calls.jsonl", cache_dir=tmp_path / "cache")
+    try:
+        m = get_model("google:gemini-3.5-flash-lite")
+        bodies = []
+        refusal = '{"error": {"message": "Invalid JSON payload received. Unknown name \\"seed\\": Cannot find field."}}'
+
+        def post(url, json=None, headers=None, timeout=None):
+            bodies.append(dict(json))
+            req = httpx.Request("POST", url)
+            if "seed" in json:
+                return httpx.Response(400, text=refusal, request=req)
+            return httpx.Response(200, json=ok("fine"), request=req)
+
+        monkeypatch.setattr(providers.httpx, "post", post)
+        assert m.complete(MSGS, META) == "fine"
+        assert m.complete([{"role": "user", "content": "second"}], META) == "fine"
+        assert len(bodies) == 3 and "seed" not in bodies[2]  # 400 + retry, then straight through
+    finally:
+        CALLS.configure()
+
+
 def test_run_stops_cleanly_and_resumes_from_cache(free, monkeypatch, tmp_path):
     pairs = load_pairs(only="1")
     answers = [(200, ok("```python\nx = 1\n```\nSTATUS: done"), {})] * 3
